@@ -17,8 +17,17 @@ st.set_page_config(
 )
 
 # API Clients Setup
-groq_client = Groq(api_key=st.secrets["GROQ_API_KEY"])
-tavily_client = TavilyClient(api_key=st.secrets["TAVILY_API_KEY"])
+# Keep the interface usable even before deployment secrets are configured.
+def get_secret(name):
+    try:
+        return st.secrets.get(name)
+    except Exception:
+        return os.environ.get(name)
+
+GROQ_API_KEY = get_secret("GROQ_API_KEY")
+TAVILY_API_KEY = get_secret("TAVILY_API_KEY")
+groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
+tavily_client = TavilyClient(api_key=TAVILY_API_KEY) if TAVILY_API_KEY else None
 
 # Custom Gemini + ChatGPT Inspired Dark UI Styling
 st.markdown("""
@@ -287,11 +296,16 @@ if audio_value is not None:
         st.session_state.last_audio_id = audio_id
         with st.spinner("🎙️ Transcribing voice..."):
             try:
-                transcription = groq_client.audio.transcriptions.create(
-                    file=("voice.wav", audio_bytes),
-                    model="whisper-large-v3-turbo",
-                )
-                voice_prompt = transcription.text
+                if groq_client is None:
+                    st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
+                    transcription = None
+                else:
+                    transcription = groq_client.audio.transcriptions.create(
+                        file=("voice.wav", audio_bytes),
+                        model="whisper-large-v3-turbo",
+                    )
+                if transcription is not None:
+                    voice_prompt = transcription.text
             except Exception as e:
                 st.error(f"Voice transcription error: {e}")
 
@@ -309,7 +323,7 @@ if prompt:
         st.markdown(prompt)
 
     web_context = ""
-    if use_web_search and uploaded_doc is None and uploaded_img is None:
+    if use_web_search and uploaded_doc is None and uploaded_img is None and tavily_client is not None:
         with st.spinner("🌐 Searching live web..."):
             try:
                 search_result = tavily_client.search(query=prompt, max_results=3)
@@ -328,7 +342,9 @@ if prompt:
     with st.chat_message("assistant", avatar="⚛️"):
         with st.spinner("⚡ LIBA AI is thinking..."):
             try:
-                if uploaded_img is not None:
+                if groq_client is None:
+                    reply = "⚠️ LIBA AI is ready, but GROQ_API_KEY is not configured yet. Add it to Streamlit secrets to enable AI responses."
+                elif uploaded_img is not None:
                     img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
                     mime_type = uploaded_img.type or "image/jpeg"
                     vision_messages = [

@@ -3,8 +3,9 @@ from groq import Groq
 from tavily import TavilyClient
 import os
 
-groq_client = Groq(api_key=os.st.secrets("GROQ_API_KEY"))
-tavily_client = TavilyClient(api_key=os.st.secrets("TAVILY_API_KEY"))
+groq_client = Groq(api_key=st.secrets["GROQ_API_KEY"])
+tavily_client = TavilyClient(api_key=st.secrets["TAVILY_API_KEY"])
+
 
 st.set_page_config(page_title="My All-in-One AI", page_icon="⚡")
 st.title("⚡ My Next-Gen AI Assistant")

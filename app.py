@@ -1,6 +1,9 @@
 import os
 import base64
 import uuid
+import re
+from urllib.parse import quote
+from urllib.request import Request, urlopen
 import streamlit as st
 from groq import Groq
 from tavily import TavilyClient
@@ -175,6 +178,55 @@ def extract_file_text(file):
         st.sidebar.error(f"File read error: {e}")
         return ""
 
+
+def is_image_generation_request(text):
+    """Return True for direct image-generation requests without hijacking normal questions."""
+    normalized = text.lower().strip()
+    patterns = (
+        r"\b(generate|create|draw|make|design|render|paint|illustrate)\b.*\b(image|picture|photo|poster|wallpaper|logo|art|illustration)\b",
+        r"\b(image|picture|photo|poster|wallpaper|logo|art|illustration)\b.*\b(generate|create|draw|make|design|render|paint|illustrate)\b",
+        r"^(generate|create|draw|make|design|render|paint|illustrate)\b",
+    )
+    return any(re.search(pattern, normalized) for pattern in patterns)
+
+
+def refine_image_prompt(user_prompt):
+    """Use Groq when available to turn a request into a concise visual prompt."""
+    fallback = re.sub(
+        r"^\s*(please\s+)?(generate|create|draw|make|design|render|paint|illustrate)\s*(an?\s+)?(image|picture|photo|poster|wallpaper|logo|art|illustration)?\s*[:,-]?\s*",
+        "",
+        user_prompt,
+        flags=re.IGNORECASE,
+    ).strip()
+    fallback = fallback or user_prompt.strip()
+    if groq_client is None:
+        return fallback
+    try:
+        completion = groq_client.chat.completions.create(
+            model="openai/gpt-oss-20b",
+            messages=[
+                {"role": "system", "content": "Rewrite the user's image request as one detailed English visual prompt. Return only the prompt, no quotes, no explanation, and do not add text unless requested."},
+                {"role": "user", "content": user_prompt},
+            ],
+        )
+        refined = (completion.choices[0].message.content or "").strip()
+        return refined or fallback
+    except Exception:
+        return fallback
+
+
+def pollinations_image_url(prompt):
+    return f"https://image.pollinations.ai/prompt/{quote(prompt, safe='')}?width=1024&height=1024&nologo=true"
+
+
+def download_image_bytes(image_url):
+    try:
+        request = Request(image_url, headers={"User-Agent": "LIBA-AI/1.0"})
+        with urlopen(request, timeout=45) as response:
+            return response.read()
+    except Exception:
+        return None
+
 # ================= SIDEBAR =================
 with st.sidebar:
     if os.path.exists("logo.png"):
@@ -199,21 +251,6 @@ with st.sidebar:
     use_web_search = st.toggle("🌐 Live Web Search (Tavily)", value=True)
 
     st.markdown("---")
-    st.markdown("### 📎 Multimodal Tools")
-    uploaded_doc = st.file_uploader(
-        "📄 Document (PDF, Excel, Word, TXT)",
-        type=["pdf", "xlsx", "docx", "txt", "csv"]
-    )
-    uploaded_img = st.file_uploader(
-        "🖼️ Vision Image (PNG, JPG, WEBP)",
-        type=["png", "jpg", "jpeg", "webp"]
-    )
-    if hasattr(st, "audio_input"):
-        audio_value = st.audio_input("🎙️ Voice Mic (Record & Auto-Send)")
-    else:
-        audio_value = None
-
-    st.markdown("---")
     st.markdown("### 💬 Recent Chats")
     for cid in list(reversed(list(st.session_state.chats.keys()))):
         chat_title = st.session_state.chats[cid]["title"]
@@ -225,17 +262,6 @@ with st.sidebar:
 # Active Chat Reference
 current_chat = st.session_state.chats[st.session_state.current_chat_id]
 messages = current_chat["messages"]
-
-# Process Uploaded Document / Image Context
-file_context = ""
-if uploaded_doc is not None:
-    extracted = extract_file_text(uploaded_doc)
-    if extracted:
-        file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
-        st.sidebar.success(f"✅ Active Doc: {uploaded_doc.name}")
-
-if uploaded_img is not None:
-    st.sidebar.image(uploaded_img, caption="Active Vision Image", use_container_width=True)
 
 # ================= MAIN WORKSPACE =================
 # Top Status Bar
@@ -266,7 +292,7 @@ if len(messages) == 0:
             st.session_state.quick_prompt = "Innaiku latest tech & world news enna?"
             st.rerun()
     with c2:
-        st.markdown("<div class='feature-card'><h4>📄 Document Analysis</h4><p>Upload PDF, Excel, Word or CSV in sidebar to summarize.</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='feature-card'><h4>📄 Document Analysis</h4><p>Use the attachment panel below the chat for PDF, Excel, Word or CSV.</p></div>", unsafe_allow_html=True)
         if st.button("Summarize Doc", key="btn_doc", use_container_width=True):
             st.session_state.quick_prompt = "Naan upload panna document-ah detail-ah summarize pannu."
             st.rerun()
@@ -286,28 +312,67 @@ for msg in messages:
     avatar = "🧑‍💻" if msg["role"] == "user" else "⚛️"
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
-
-# Handle Voice Input Transcription
-voice_prompt = None
-if audio_value is not None:
-    audio_bytes = audio_value.getvalue()
-    audio_id = hash(audio_bytes)
-    if audio_id != st.session_state.last_audio_id:
-        st.session_state.last_audio_id = audio_id
-        with st.spinner("🎙️ Transcribing voice..."):
+        if msg.get("image_url"):
             try:
-                if groq_client is None:
-                    st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
-                    transcription = None
-                else:
-                    transcription = groq_client.audio.transcriptions.create(
-                        file=("voice.wav", audio_bytes),
-                        model="whisper-large-v3-turbo",
-                    )
-                if transcription is not None:
-                    voice_prompt = transcription.text
-            except Exception as e:
-                st.error(f"Voice transcription error: {e}")
+                st.image(msg.get("image_bytes") or msg["image_url"], use_container_width=True)
+            except Exception:
+                st.markdown(f"[Open generated image]({msg['image_url']})")
+            if msg.get("image_bytes"):
+                st.download_button(
+                    "⬇️ Download generated image",
+                    data=msg["image_bytes"],
+                    file_name="liba-ai-generated-image.png",
+                    mime="image/png",
+                    key=f"download_{msg.get('image_id', uuid.uuid4().hex)}",
+                )
+
+# Mobile-friendly attachment area positioned directly above the chat bar.
+voice_prompt = None
+with st.expander("📎 Attach Image / Document / Voice", expanded=False):
+    uploaded_img = st.file_uploader(
+        "🖼️ Vision Image (PNG, JPG, WEBP)",
+        type=["png", "jpg", "jpeg", "webp"],
+        key="chat_image_uploader",
+    )
+    uploaded_doc = st.file_uploader(
+        "📄 Document (PDF, Excel, Word, TXT)",
+        type=["pdf", "xlsx", "docx", "txt", "csv"],
+        key="chat_document_uploader",
+    )
+    if hasattr(st, "audio_input"):
+        audio_value = st.audio_input("🎙️ Voice Mic (Record & Auto-Send)", key="chat_voice_input")
+    else:
+        audio_value = None
+
+    file_context = ""
+    if uploaded_doc is not None:
+        extracted = extract_file_text(uploaded_doc)
+        if extracted:
+            file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
+            st.caption(f"✅ Active document: {uploaded_doc.name}")
+    if uploaded_img is not None:
+        st.image(uploaded_img, caption="Active Vision Image", width=240)
+
+    # Handle voice input after the expander's audio widget is initialized.
+    if audio_value is not None:
+        audio_bytes = audio_value.getvalue()
+        audio_id = hash(audio_bytes)
+        if audio_id != st.session_state.last_audio_id:
+            st.session_state.last_audio_id = audio_id
+            with st.spinner("🎙️ Transcribing voice..."):
+                try:
+                    if groq_client is None:
+                        st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
+                        transcription = None
+                    else:
+                        transcription = groq_client.audio.transcriptions.create(
+                            file=("voice.wav", audio_bytes),
+                            model="whisper-large-v3-turbo",
+                        )
+                    if transcription is not None:
+                        voice_prompt = transcription.text
+                except Exception as e:
+                    st.error(f"Voice transcription error: {e}")
 
 # Collect User Prompt (Text, Voice, or Quick Card)
 text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
@@ -322,53 +387,85 @@ if prompt:
     with st.chat_message("user", avatar="🧑‍💻"):
         st.markdown(prompt)
 
-    web_context = ""
-    if use_web_search and uploaded_doc is None and uploaded_img is None and tavily_client is not None:
-        with st.spinner("🌐 Searching live web..."):
-            try:
-                search_result = tavily_client.search(query=prompt, max_results=3)
-                results_text = "\n".join([f"- {r['title']}: {r['content']} ({r['url']})" for r in search_result.get("results", [])])
-                web_context = f"\n\nLatest Web Search Results:\n{results_text}\nUse these results to answer accurately with source links."
-            except Exception:
-                web_context = ""
-
-    system_prompt = (
-        "You are LIBA AI (Next-Gen AI), a smart, ultra-fast multimodal AI assistant. "
-        "Respond naturally in the user's language (including Tamil, Tanglish, and English)."
-        + file_context
-        + web_context
-    )
+    image_url = None
+    image_bytes = None
+    image_id = None
+    is_image_request = is_image_generation_request(prompt)
 
     with st.chat_message("assistant", avatar="⚛️"):
-        with st.spinner("⚡ LIBA AI is thinking..."):
+        if is_image_request:
+            with st.spinner("🎨 Creating your image..."):
+                refined_prompt = refine_image_prompt(prompt)
+                image_url = pollinations_image_url(refined_prompt)
+                image_bytes = download_image_bytes(image_url)
+            st.markdown(f"Here is your generated image for: **{refined_prompt}**")
             try:
-                if groq_client is None:
-                    reply = "⚠️ LIBA AI is ready, but GROQ_API_KEY is not configured yet. Add it to Streamlit secrets to enable AI responses."
-                elif uploaded_img is not None:
-                    img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
-                    mime_type = uploaded_img.type or "image/jpeg"
-                    vision_messages = [
-                        {"role": "system", "content": system_prompt},
-                        {
-                            "role": "user",
-                            "content": [
-                                {"type": "text", "text": prompt},
-                                {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{img_b64}"}},
-                            ],
-                        },
-                    ]
-                    chat_completion = groq_client.chat.completions.create(
-                        messages=vision_messages,
-                        model="qwen/qwen3.8-27b",
-                    )
-                else:
-                    chat_completion = groq_client.chat.completions.create(
-                        messages=[{"role": "system", "content": system_prompt}] + messages,
-                        model=model_choice,
-                    )
-                reply = chat_completion.choices[0].message.content
-            except Exception as e:
-                reply = f"⚠️ API Error: {e}"
+                st.image(image_bytes or image_url, use_container_width=True)
+            except Exception:
+                st.markdown(f"[Open generated image]({image_url})")
+            image_id = uuid.uuid4().hex
+            if image_bytes:
+                st.download_button(
+                    "⬇️ Download generated image",
+                    data=image_bytes,
+                    file_name="liba-ai-generated-image.png",
+                    mime="image/png",
+                    key=f"download_{image_id}",
+                )
+            else:
+                st.caption("The image is displayed from Pollinations.ai. Use the image URL if download is temporarily unavailable.")
+            reply = f"Generated image: {refined_prompt}"
+        else:
+            web_context = ""
+            if use_web_search and uploaded_doc is None and uploaded_img is None and tavily_client is not None:
+                with st.spinner("🌐 Searching live web..."):
+                    try:
+                        search_result = tavily_client.search(query=prompt, max_results=3)
+                        results_text = "\n".join([f"- {r['title']}: {r['content']} ({r['url']})" for r in search_result.get("results", [])])
+                        web_context = f"\n\nLatest Web Search Results:\n{results_text}\nUse these results to answer accurately with source links."
+                    except Exception:
+                        web_context = ""
 
+            system_prompt = (
+                "You are LIBA AI (Next-Gen AI), a smart, ultra-fast multimodal AI assistant. "
+                "Respond naturally in the user's language (including Tamil, Tanglish, and English)."
+                + file_context
+                + web_context
+            )
+            with st.spinner("⚡ LIBA AI is thinking..."):
+                try:
+                    if groq_client is None:
+                        reply = "⚠️ LIBA AI is ready, but GROQ_API_KEY is not configured yet. Add it to Streamlit secrets to enable AI responses."
+                    elif uploaded_img is not None:
+                        img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
+                        mime_type = uploaded_img.type or "image/jpeg"
+                        vision_messages = [
+                            {"role": "system", "content": system_prompt},
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": prompt},
+                                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{img_b64}"}},
+                                ],
+                            },
+                        ]
+                        chat_completion = groq_client.chat.completions.create(
+                            messages=vision_messages,
+                            model="qwen/qwen3.8-27b",
+                        )
+                        reply = chat_completion.choices[0].message.content
+                    else:
+                        chat_history = [{"role": item["role"], "content": item["content"]} for item in messages]
+                        chat_completion = groq_client.chat.completions.create(
+                            messages=[{"role": "system", "content": system_prompt}] + chat_history,
+                            model=model_choice,
+                        )
+                        reply = chat_completion.choices[0].message.content
+                except Exception as e:
+                    reply = f"⚠️ API Error: {e}"
             st.markdown(reply)
-            messages.append({"role": "assistant", "content": reply})
+
+    assistant_message = {"role": "assistant", "content": reply}
+    if image_url:
+        assistant_message.update({"image_url": image_url, "image_bytes": image_bytes, "image_id": image_id})
+    messages.append(assistant_message)

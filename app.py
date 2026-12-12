@@ -113,6 +113,16 @@ st.markdown("""
         color: #F8FAFC;
         font-size: 1.15rem;
     }
+    div[data-testid="stSelectbox"] {
+        max-width: 430px;
+        margin: 0 auto 0.7rem auto;
+    }
+    div[data-testid="stSelectbox"] > div {
+        background: #161D33;
+        border: 1px solid rgba(148, 163, 184, 0.24);
+        border-radius: 999px;
+        box-shadow: 0 0 18px rgba(56, 189, 248, 0.12);
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -274,12 +284,6 @@ def download_image_bytes(image_url):
 
 # ================= SIDEBAR =================
 with st.sidebar:
-    if os.path.exists("logo.png"):
-        st.image("logo.png", width=130)
-    else:
-        st.markdown(f"<div style='display:flex;align-items:center;gap:10px;'>{ATOM_SVG}<div><strong style='font-size:1.2rem;color:#F8FAFC;'>LIBA AI</strong><br><span style='font-size:0.72rem;color:#38BDF8;letter-spacing:1.5px;'>NEXT-GEN AI</span></div></div>", unsafe_allow_html=True)
-
-    st.markdown("")
     if st.button("➕ New Chat", use_container_width=True, type="primary"):
         new_id = str(uuid.uuid4())[:8]
         st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
@@ -287,18 +291,9 @@ with st.sidebar:
         st.session_state.last_audio_id = None
         st.rerun()
 
-    st.markdown("### ⚙️ AI Controls")
-    model_choice = st.selectbox(
-        "Model",
-        ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
-        label_visibility="collapsed"
-    )
-
-    st.markdown("---")
     st.markdown("### 💬 Recent Chats")
     for cid in list(reversed(list(st.session_state.chats.keys()))):
         chat_title = st.session_state.chats[cid]["title"]
-        btn_type = "secondary" if cid != st.session_state.current_chat_id else "primary"
         if st.button(f"💭 {chat_title[:24]}", key=f"chat_{cid}", use_container_width=True):
             st.session_state.current_chat_id = cid
             st.rerun()
@@ -308,48 +303,36 @@ current_chat = st.session_state.chats[st.session_state.current_chat_id]
 messages = current_chat["messages"]
 
 # ================= MAIN WORKSPACE =================
-# Top Status Bar
-st.markdown(
-    f"<div style='text-align:center;'>"
-    f"<span class='status-pill'>⚡ Model: {model_choice}</span>"
-        f"<span class='status-pill'>🌐 Live Search: {'ON' if st.session_state.get('live_web_search', True) else 'OFF'}</span>"
-    f"<span class='status-pill'>🟢 API Connected</span>"
-    f"</div>",
-    unsafe_allow_html=True
-)
+MODEL_OPTIONS = {
+    "⚡ Auto — Smart Routing": ("openai/gpt-oss-120b", ""),
+    "🚀 Fast — Everyday Help": ("openai/gpt-oss-20b", ""),
+    "🧠 Thinking — Deep Reasoning": (
+        "openai/gpt-oss-120b",
+        "Think step-by-step thoroughly before answering. Keep the reasoning internal and provide a clear, accurate final answer.",
+    ),
+    "👁️ Vision & Multilingual": ("qwen/qwen3.8-27b", ""),
+}
+model_pill_left, model_pill, model_pill_right = st.columns([1, 2, 1])
+with model_pill:
+    thinking_level = st.selectbox(
+        "Model / Thinking Level",
+        list(MODEL_OPTIONS.keys()),
+        index=0,
+        key="top_model_thinking_selector",
+        label_visibility="collapsed",
+    )
+model_choice, thinking_instruction = MODEL_OPTIONS[thinking_level]
 
-# Welcome Hero & Quick-Action Cards (Shown when chat is empty)
+# Ultra-clean Gemini-style empty state.
 if len(messages) == 0:
     st.markdown(
         f"<div class='liba-hero'>"
         f"{ATOM_SVG}"
         f"<div class='liba-title'>Welcome to LIBA AI</div>"
-        f"<div class='liba-subtitle'>How can I assist you today? Ask anything in Tamil, Tanglish, or English — search live web, analyze documents, inspect images, or use voice from the plus menu.</div>"
+        f"<div class='liba-subtitle'>How can I help you today?</div>"
         f"</div>",
-        unsafe_allow_html=True
+        unsafe_allow_html=True,
     )
-
-    c1, c2, c3, c4 = st.columns(4)
-    with c1:
-        st.markdown("<div class='feature-card'><h4>🌐 Live Web Search</h4><p>Real-time news, rates, weather & verified source links.</p></div>", unsafe_allow_html=True)
-        if st.button("Try Web Search", key="btn_web", use_container_width=True):
-            st.session_state.quick_prompt = "Innaiku latest tech & world news enna?"
-            st.rerun()
-    with c2:
-        st.markdown("<div class='feature-card'><h4>📄 Document Analysis</h4><p>Use the ➕ menu beside the chat for PDF, Excel, Word or CSV.</p></div>", unsafe_allow_html=True)
-        if st.button("Summarize Doc", key="btn_doc", use_container_width=True):
-            st.session_state.quick_prompt = "Naan upload panna document-ah detail-ah summarize pannu."
-            st.rerun()
-    with c3:
-        st.markdown("<div class='feature-card'><h4>🖼️ Vision & Image</h4><p>Upload photos or screenshots for instant AI analysis.</p></div>", unsafe_allow_html=True)
-        if st.button("Analyze Image", key="btn_img", use_container_width=True):
-            st.session_state.quick_prompt = "Indha image-la enna irukku nu detail-ah explain pannu."
-            st.rerun()
-    with c4:
-        st.markdown("<div class='feature-card'><h4>💻 Voice & Coding</h4><p>Speak from the ➕ menu or write & debug Python/JS code.</p></div>", unsafe_allow_html=True)
-        if st.button("Write Python Code", key="btn_code", use_container_width=True):
-            st.session_state.quick_prompt = "Oru simple Python data analysis script ezhudhi kodu."
-            st.rerun()
 
 # Display Chat History
 for msg in messages:
@@ -370,80 +353,66 @@ for msg in messages:
                     key=f"download_{msg.get('image_id', uuid.uuid4().hex)}",
                 )
 
-# Gemini-style compact action bar positioned directly above the chat input.
+# Gemini-style bottom-pinned plus menu and chat input.
 voice_prompt = None
-action_col, status_col = st.columns([1, 5])
-with action_col:
-    with st.popover("➕", use_container_width=True):
-        st.markdown("#### Add to LIBA AI")
-        uploaded_img = st.file_uploader(
-            "🖼️ Upload Photo / Image",
-            type=["png", "jpg", "jpeg", "webp"],
-            key="chat_image_uploader",
-        )
-        uploaded_doc = st.file_uploader(
-            "📄 Upload Document",
-            type=["pdf", "xlsx", "docx", "txt", "csv"],
-            key="chat_document_uploader",
-        )
-        if hasattr(st, "audio_input"):
-            audio_value = st.audio_input("🎙️ Record voice", key="chat_voice_input")
-        else:
-            audio_value = None
-        generate_image_mode = st.toggle("🎨 Generate Image Mode", value=False, key="generate_image_mode")
-        use_web_search = st.toggle("🌐 Live Web Search (Tavily)", value=True, key="live_web_search")
+bottom_context = getattr(st, "_bottom", None)
+if bottom_context is None:
+    bottom_context = st.container()
+with bottom_context:
+    try:
+        col_plus, col_input = st.columns([1, 11], vertical_alignment="bottom")
+    except TypeError:
+        col_plus, col_input = st.columns([1, 11])
 
-        if uploaded_img is not None:
-            st.caption(f"🖼️ {uploaded_img.name}")
-        if uploaded_doc is not None:
-            st.caption(f"📄 {uploaded_doc.name}")
+    with col_plus:
+        with st.popover("➕", use_container_width=True):
+            st.markdown("#### Add to LIBA AI")
+            uploaded_img = st.file_uploader(
+                "🖼️ Upload Photo / Vision",
+                type=["png", "jpg", "jpeg", "webp"],
+                key="chat_image_uploader",
+            )
+            uploaded_doc = st.file_uploader(
+                "📄 Upload Document",
+                type=["pdf", "xlsx", "docx", "txt", "csv"],
+                key="chat_document_uploader",
+            )
+            if hasattr(st, "audio_input"):
+                audio_value = st.audio_input("🎙️ Record voice", key="chat_voice_input")
+            else:
+                audio_value = None
+            generate_image_mode = st.toggle("🎨 Create Image Mode", value=False, key="generate_image_mode")
+            use_web_search = st.toggle("🌐 Live Web Search", value=True, key="live_web_search")
 
-file_context = ""
-if uploaded_doc is not None:
-    extracted = extract_file_text(uploaded_doc)
-    if extracted:
-        file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
+    file_context = ""
+    if uploaded_doc is not None:
+        extracted = extract_file_text(uploaded_doc)
+        if extracted:
+            file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
 
-if uploaded_img is not None:
-    st.session_state.active_image_name = uploaded_img.name
-if uploaded_doc is not None:
-    st.session_state.active_doc_name = uploaded_doc.name
+    if audio_value is not None:
+        audio_bytes = audio_value.getvalue()
+        audio_id = hash(audio_bytes)
+        if audio_id != st.session_state.last_audio_id:
+            st.session_state.last_audio_id = audio_id
+            with st.spinner("🎙️ Transcribing voice..."):
+                try:
+                    if groq_client is None:
+                        st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
+                        transcription = None
+                    else:
+                        transcription = groq_client.audio.transcriptions.create(
+                            file=("voice.wav", audio_bytes),
+                            model="whisper-large-v3-turbo",
+                        )
+                    if transcription is not None:
+                        voice_prompt = transcription.text
+                except Exception as e:
+                    st.error(f"Voice transcription error: {e}")
 
-badges = []
-if uploaded_img is not None:
-    badges.append("🖼️ Photo attached")
-if uploaded_doc is not None:
-    badges.append("📄 Doc attached")
-if generate_image_mode:
-    badges.append("🎨 Image Mode ON")
-if use_web_search:
-    badges.append("🌐 Search ON")
-with status_col:
-    st.markdown(" ".join(f"`{badge}`" for badge in badges) if badges else "`✨ Ready`")
+    with col_input:
+        text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
 
-# Handle voice input after the popover's audio widget is initialized.
-if audio_value is not None:
-    audio_bytes = audio_value.getvalue()
-    audio_id = hash(audio_bytes)
-    if audio_id != st.session_state.last_audio_id:
-        st.session_state.last_audio_id = audio_id
-        with st.spinner("🎙️ Transcribing voice..."):
-            try:
-                if groq_client is None:
-                    st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
-                    transcription = None
-                else:
-                    transcription = groq_client.audio.transcriptions.create(
-                        file=("voice.wav", audio_bytes),
-                        model="whisper-large-v3-turbo",
-                    )
-                if transcription is not None:
-                    voice_prompt = transcription.text
-            except Exception as e:
-                st.error(f"Voice transcription error: {e}")
-
-# Collect User Prompt (Text, Voice, or Quick Card)
-text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
 prompt = voice_prompt or text_prompt or st.session_state.quick_prompt
 st.session_state.quick_prompt = None
 
@@ -500,6 +469,7 @@ if prompt:
             system_prompt = (
                 "You are LIBA AI (Next-Gen AI), a smart, ultra-fast multimodal AI assistant. "
                 "Respond naturally in the user's language (including Tamil, Tanglish, and English)."
+                + (f"\n\n{thinking_instruction}" if thinking_instruction else "")
                 + file_context
                 + web_context
             )

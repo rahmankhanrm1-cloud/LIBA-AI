@@ -4,3 +4,5 @@ tavily-python
 pypdf
 openpyxl
 python-docx
+requests
+beautifulsoup4

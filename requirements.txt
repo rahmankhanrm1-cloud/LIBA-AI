@@ -1,3 +1,6 @@
 streamlit
 groq
 tavily-python
+pypdf
+openpyxl
+python-docx

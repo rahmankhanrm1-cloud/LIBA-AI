@@ -1,21 +1,22 @@
 import streamlit as st
 from groq import Groq
 from tavily import TavilyClient
-import os
 
+# API Keys Setup
 groq_client = Groq(api_key=st.secrets["GROQ_API_KEY"])
 tavily_client = TavilyClient(api_key=st.secrets["TAVILY_API_KEY"])
-
 
 st.set_page_config(page_title="My All-in-One AI", page_icon="⚡")
 st.title("⚡ My Next-Gen AI Assistant")
 
+# Sidebar settings
 use_web_search = st.sidebar.toggle("🌐 Live Web Search (Tavily)", value=True)
 model_choice = st.sidebar.selectbox(
     "AI Model",
-    ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+    ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"]
 )
 
+# Chat history memory
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
@@ -23,6 +24,7 @@ for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
 
+# User Input
 if prompt := st.chat_input("Ungal kelviyai kelungal (Tamil / Tanglish / English)..."):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):

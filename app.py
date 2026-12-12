@@ -104,14 +104,61 @@ st.markdown("""
         padding: 0.8rem 1rem;
         margin-bottom: 0.6rem;
     }
+    [data-testid="stBottom"] [data-testid="stHorizontalBlock"] {
+        display: flex !important;
+        flex-direction: row !important;
+        flex-wrap: nowrap !important;
+        align-items: center !important;
+        background: #161D33 !important;
+        border: 1px solid rgba(148, 163, 184, 0.25) !important;
+        border-radius: 28px !important;
+        padding: 4px 8px !important;
+        gap: 6px !important;
+    }
+    [data-testid="stBottom"] [data-testid="stPopover"] > button,
     div[data-testid="stPopover"] > button {
-        min-height: 2.5rem;
-        border-radius: 999px;
-        border: 1px solid rgba(56, 189, 248, 0.65);
-        background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(168, 85, 247, 0.24));
-        box-shadow: 0 0 16px rgba(56, 189, 248, 0.22);
+        border-radius: 50% !important;
+        background: rgba(56, 189, 248, 0.14) !important;
+        border: none !important;
+        box-shadow: none !important;
         color: #F8FAFC;
-        font-size: 1.15rem;
+        min-height: 38px !important;
+        height: 38px !important;
+        width: 38px !important;
+        padding: 0 !important;
+        font-size: 1.1rem;
+    }
+    [data-testid="stBottom"] [data-testid="stChatInput"],
+    [data-testid="stBottom"] [data-testid="stChatInput"] > div,
+    [data-testid="stBottom"] [data-testid="stChatInput"] textarea {
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+    }
+    [data-testid="stPopoverBody"] {
+        max-width: 290px !important;
+        background: #13182B !important;
+        border: 1px solid rgba(148, 163, 184, 0.2) !important;
+        border-radius: 18px !important;
+        padding: 10px !important;
+    }
+    [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] {
+        padding: 6px 10px !important;
+        border: 1px solid rgba(148, 163, 184, 0.16) !important;
+        border-radius: 12px !important;
+        min-height: 0 !important;
+    }
+    [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzoneInstructions"],
+    [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] small {
+        display: none !important;
+    }
+    [data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"] button {
+        padding: 6px 10px !important;
+        min-height: 30px !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stPopoverBody"] [data-testid="stAudioInput"] {
+        margin: 4px 0 !important;
     }
     div[data-testid="stSelectbox"] {
         max-width: 430px;
@@ -355,34 +402,64 @@ for msg in messages:
 
 # Gemini-style bottom-pinned plus menu and chat input.
 voice_prompt = None
+active_image_name = st.session_state.get("active_image_name")
+active_doc_name = st.session_state.get("active_doc_name")
+active_mode = st.session_state.get("active_image_mode", False)
+if active_image_name or active_doc_name or active_mode:
+    indicator_col, dismiss_col = st.columns([11, 1])
+    indicators = []
+    if active_image_name:
+        indicators.append(f"📎 {active_image_name} attached")
+    if active_doc_name:
+        indicators.append(f"📎 {active_doc_name} attached")
+    if active_mode:
+        indicators.append("🎨 Create Image active")
+    with indicator_col:
+        st.caption(" · ".join(indicators))
+    with dismiss_col:
+        if st.button("×", key="dismiss_attachment_indicator", help="Dismiss attachment status"):
+            st.session_state.active_image_name = None
+            st.session_state.active_doc_name = None
+            st.session_state.active_image_mode = False
+            st.rerun()
+
 bottom_context = getattr(st, "_bottom", None)
 if bottom_context is None:
     bottom_context = st.container()
 with bottom_context:
     try:
-        col_plus, col_input = st.columns([1, 11], vertical_alignment="bottom")
+        col_plus, col_input = st.columns([1, 9], vertical_alignment="center")
     except TypeError:
-        col_plus, col_input = st.columns([1, 11])
+        col_plus, col_input = st.columns([1, 9])
 
     with col_plus:
         with st.popover("➕", use_container_width=True):
-            st.markdown("#### Add to LIBA AI")
+            st.markdown("##### Add to LIBA AI")
             uploaded_img = st.file_uploader(
-                "🖼️ Upload Photo / Vision",
+                "🖼️ Photos & Camera",
                 type=["png", "jpg", "jpeg", "webp"],
+                label_visibility="collapsed",
                 key="chat_image_uploader",
             )
             uploaded_doc = st.file_uploader(
-                "📄 Upload Document",
+                "📄 Files (PDF, Excel, Word)",
                 type=["pdf", "xlsx", "docx", "txt", "csv"],
+                label_visibility="collapsed",
                 key="chat_document_uploader",
             )
             if hasattr(st, "audio_input"):
-                audio_value = st.audio_input("🎙️ Record voice", key="chat_voice_input")
+                audio_value = st.audio_input("Voice Input", label_visibility="collapsed", key="chat_voice_input")
             else:
                 audio_value = None
-            generate_image_mode = st.toggle("🎨 Create Image Mode", value=False, key="generate_image_mode")
+            st.markdown("<hr style='margin:6px 0;border-color:rgba(148,163,184,0.16);'>", unsafe_allow_html=True)
+            generate_image_mode = st.toggle("🎨 Create Image", value=False, key="generate_image_mode")
             use_web_search = st.toggle("🌐 Live Web Search", value=True, key="live_web_search")
+
+            if uploaded_img is not None:
+                st.session_state.active_image_name = uploaded_img.name
+            if uploaded_doc is not None:
+                st.session_state.active_doc_name = uploaded_doc.name
+            st.session_state.active_image_mode = generate_image_mode
 
     file_context = ""
     if uploaded_doc is not None:

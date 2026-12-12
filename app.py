@@ -104,36 +104,18 @@ st.markdown("""
         padding: 0.8rem 1rem;
         margin-bottom: 0.6rem;
     }
-    [data-testid="stBottom"] [data-testid="stHorizontalBlock"] {
-        display: flex !important;
-        flex-direction: row !important;
-        flex-wrap: nowrap !important;
-        align-items: center !important;
-        background: #161D33 !important;
-        border: 1px solid rgba(148, 163, 184, 0.25) !important;
-        border-radius: 28px !important;
-        padding: 4px 8px !important;
-        gap: 6px !important;
-    }
-    [data-testid="stBottom"] [data-testid="stPopover"] > button,
     div[data-testid="stPopover"] > button {
-        border-radius: 50% !important;
-        background: rgba(56, 189, 248, 0.14) !important;
-        border: none !important;
-        box-shadow: none !important;
-        color: #F8FAFC;
+        width: fit-content !important;
+        min-width: 44px !important;
         min-height: 38px !important;
-        height: 38px !important;
-        width: 38px !important;
-        padding: 0 !important;
+        border-radius: 999px !important;
+        padding: 2px 12px !important;
+        margin-bottom: 4px !important;
+        background: rgba(56, 189, 248, 0.14) !important;
+        border: 1px solid rgba(56, 189, 248, 0.35) !important;
+        box-shadow: 0 0 14px rgba(56, 189, 248, 0.16) !important;
+        color: #F8FAFC;
         font-size: 1.1rem;
-    }
-    [data-testid="stBottom"] [data-testid="stChatInput"],
-    [data-testid="stBottom"] [data-testid="stChatInput"] > div,
-    [data-testid="stBottom"] [data-testid="stChatInput"] textarea {
-        background: transparent !important;
-        border: none !important;
-        box-shadow: none !important;
     }
     [data-testid="stPopoverBody"] {
         max-width: 290px !important;
@@ -427,39 +409,33 @@ bottom_context = getattr(st, "_bottom", None)
 if bottom_context is None:
     bottom_context = st.container()
 with bottom_context:
-    try:
-        col_plus, col_input = st.columns([1, 9], vertical_alignment="center")
-    except TypeError:
-        col_plus, col_input = st.columns([1, 9])
+    with st.popover("➕", use_container_width=False):
+        st.markdown("##### Add to LIBA AI")
+        uploaded_img = st.file_uploader(
+            "🖼️ Photos & Camera",
+            type=["png", "jpg", "jpeg", "webp"],
+            label_visibility="collapsed",
+            key="chat_image_uploader",
+        )
+        uploaded_doc = st.file_uploader(
+            "📄 Files (PDF, Excel, Word)",
+            type=["pdf", "xlsx", "docx", "txt", "csv"],
+            label_visibility="collapsed",
+            key="chat_document_uploader",
+        )
+        if hasattr(st, "audio_input"):
+            audio_value = st.audio_input("Voice Input", label_visibility="collapsed", key="chat_voice_input")
+        else:
+            audio_value = None
+        st.markdown("<hr style='margin:6px 0;border-color:rgba(148,163,184,0.16);'>", unsafe_allow_html=True)
+        generate_image_mode = st.toggle("🎨 Create Image", value=False, key="generate_image_mode")
+        use_web_search = st.toggle("🌐 Live Web Search", value=True, key="live_web_search")
 
-    with col_plus:
-        with st.popover("➕", use_container_width=True):
-            st.markdown("##### Add to LIBA AI")
-            uploaded_img = st.file_uploader(
-                "🖼️ Photos & Camera",
-                type=["png", "jpg", "jpeg", "webp"],
-                label_visibility="collapsed",
-                key="chat_image_uploader",
-            )
-            uploaded_doc = st.file_uploader(
-                "📄 Files (PDF, Excel, Word)",
-                type=["pdf", "xlsx", "docx", "txt", "csv"],
-                label_visibility="collapsed",
-                key="chat_document_uploader",
-            )
-            if hasattr(st, "audio_input"):
-                audio_value = st.audio_input("Voice Input", label_visibility="collapsed", key="chat_voice_input")
-            else:
-                audio_value = None
-            st.markdown("<hr style='margin:6px 0;border-color:rgba(148,163,184,0.16);'>", unsafe_allow_html=True)
-            generate_image_mode = st.toggle("🎨 Create Image", value=False, key="generate_image_mode")
-            use_web_search = st.toggle("🌐 Live Web Search", value=True, key="live_web_search")
-
-            if uploaded_img is not None:
-                st.session_state.active_image_name = uploaded_img.name
-            if uploaded_doc is not None:
-                st.session_state.active_doc_name = uploaded_doc.name
-            st.session_state.active_image_mode = generate_image_mode
+        if uploaded_img is not None:
+            st.session_state.active_image_name = uploaded_img.name
+        if uploaded_doc is not None:
+            st.session_state.active_doc_name = uploaded_doc.name
+        st.session_state.active_image_mode = generate_image_mode
 
     file_context = ""
     if uploaded_doc is not None:
@@ -487,8 +463,7 @@ with bottom_context:
                 except Exception as e:
                     st.error(f"Voice transcription error: {e}")
 
-    with col_input:
-        text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
+    text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
 
 prompt = voice_prompt or text_prompt or st.session_state.quick_prompt
 st.session_state.quick_prompt = None

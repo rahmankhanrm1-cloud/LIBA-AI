@@ -2,6 +2,7 @@ import os
 import base64
 import uuid
 import re
+import random
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 import streamlit as st
@@ -103,6 +104,15 @@ st.markdown("""
         padding: 0.8rem 1rem;
         margin-bottom: 0.6rem;
     }
+    div[data-testid="stPopover"] > button {
+        min-height: 2.5rem;
+        border-radius: 999px;
+        border: 1px solid rgba(56, 189, 248, 0.65);
+        background: linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(168, 85, 247, 0.24));
+        box-shadow: 0 0 16px rgba(56, 189, 248, 0.22);
+        color: #F8FAFC;
+        font-size: 1.15rem;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -190,7 +200,7 @@ def is_image_generation_request(text):
     return any(re.search(pattern, normalized) for pattern in patterns)
 
 
-def refine_image_prompt(user_prompt):
+def refine_image_prompt(user_prompt, model_name="openai/gpt-oss-20b"):
     """Use Groq when available to turn a request into a concise visual prompt."""
     fallback = re.sub(
         r"^\s*(please\s+)?(generate|create|draw|make|design|render|paint|illustrate)\s*(an?\s+)?(image|picture|photo|poster|wallpaper|logo|art|illustration)?\s*[:,-]?\s*",
@@ -203,7 +213,7 @@ def refine_image_prompt(user_prompt):
         return fallback
     try:
         completion = groq_client.chat.completions.create(
-            model="openai/gpt-oss-20b",
+            model=model_name,
             messages=[
                 {"role": "system", "content": "Rewrite the user's image request as one detailed English visual prompt. Return only the prompt, no quotes, no explanation, and do not add text unless requested."},
                 {"role": "user", "content": user_prompt},
@@ -215,8 +225,43 @@ def refine_image_prompt(user_prompt):
         return fallback
 
 
-def pollinations_image_url(prompt):
-    return f"https://image.pollinations.ai/prompt/{quote(prompt, safe='')}?width=1024&height=1024&nologo=true"
+def refine_reference_image_prompt(user_prompt, uploaded_img):
+    """Describe the uploaded person and requested scene for reference-aware generation."""
+    fallback = refine_image_prompt(user_prompt)
+    if groq_client is None or uploaded_img is None:
+        return fallback
+    try:
+        img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
+        mime_type = uploaded_img.type or "image/jpeg"
+        instruction = (
+            "Inspect the attached photo and write a single detailed, photorealistic "
+            "image-generation prompt describing the exact person from the photo "
+            "(gender, approximate age, ethnicity, hairstyle, facial hair, facial "
+            "features, and outfit) placed into the user's requested scene. Output "
+            "ONLY the final image prompt text, nothing else."
+        )
+        completion = groq_client.chat.completions.create(
+            model="qwen/qwen3.8-27b",
+            messages=[
+                {"role": "system", "content": instruction},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_prompt},
+                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{img_b64}"}},
+                    ],
+                },
+            ],
+        )
+        refined = (completion.choices[0].message.content or "").strip()
+        return refined or fallback
+    except Exception:
+        return fallback
+
+
+def pollinations_image_url(prompt, seed=None):
+    seed = seed if seed is not None else random.randint(0, 2_147_483_647)
+    return f"https://image.pollinations.ai/prompt/{quote(prompt, safe='')}?width=1024&height=1024&nologo=true&seed={seed}"
 
 
 def download_image_bytes(image_url):
@@ -248,7 +293,6 @@ with st.sidebar:
         ["openai/gpt-oss-120b", "openai/gpt-oss-20b", "qwen/qwen3.8-27b"],
         label_visibility="collapsed"
     )
-    use_web_search = st.toggle("🌐 Live Web Search (Tavily)", value=True)
 
     st.markdown("---")
     st.markdown("### 💬 Recent Chats")
@@ -268,7 +312,7 @@ messages = current_chat["messages"]
 st.markdown(
     f"<div style='text-align:center;'>"
     f"<span class='status-pill'>⚡ Model: {model_choice}</span>"
-    f"<span class='status-pill'>🌐 Live Search: {'ON' if use_web_search else 'OFF'}</span>"
+        f"<span class='status-pill'>🌐 Live Search: {'ON' if st.session_state.get('live_web_search', True) else 'OFF'}</span>"
     f"<span class='status-pill'>🟢 API Connected</span>"
     f"</div>",
     unsafe_allow_html=True
@@ -280,7 +324,7 @@ if len(messages) == 0:
         f"<div class='liba-hero'>"
         f"{ATOM_SVG}"
         f"<div class='liba-title'>Welcome to LIBA AI</div>"
-        f"<div class='liba-subtitle'>How can I assist you today? Ask anything in Tamil, Tanglish, or English — search live web, analyze documents, inspect images, or use voice.</div>"
+        f"<div class='liba-subtitle'>How can I assist you today? Ask anything in Tamil, Tanglish, or English — search live web, analyze documents, inspect images, or use voice from the plus menu.</div>"
         f"</div>",
         unsafe_allow_html=True
     )
@@ -292,7 +336,7 @@ if len(messages) == 0:
             st.session_state.quick_prompt = "Innaiku latest tech & world news enna?"
             st.rerun()
     with c2:
-        st.markdown("<div class='feature-card'><h4>📄 Document Analysis</h4><p>Use the attachment panel below the chat for PDF, Excel, Word or CSV.</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='feature-card'><h4>📄 Document Analysis</h4><p>Use the ➕ menu beside the chat for PDF, Excel, Word or CSV.</p></div>", unsafe_allow_html=True)
         if st.button("Summarize Doc", key="btn_doc", use_container_width=True):
             st.session_state.quick_prompt = "Naan upload panna document-ah detail-ah summarize pannu."
             st.rerun()
@@ -302,7 +346,7 @@ if len(messages) == 0:
             st.session_state.quick_prompt = "Indha image-la enna irukku nu detail-ah explain pannu."
             st.rerun()
     with c4:
-        st.markdown("<div class='feature-card'><h4>💻 Voice & Coding</h4><p>Speak via sidebar mic or write & debug Python/JS code.</p></div>", unsafe_allow_html=True)
+        st.markdown("<div class='feature-card'><h4>💻 Voice & Coding</h4><p>Speak from the ➕ menu or write & debug Python/JS code.</p></div>", unsafe_allow_html=True)
         if st.button("Write Python Code", key="btn_code", use_container_width=True):
             st.session_state.quick_prompt = "Oru simple Python data analysis script ezhudhi kodu."
             st.rerun()
@@ -319,60 +363,84 @@ for msg in messages:
                 st.markdown(f"[Open generated image]({msg['image_url']})")
             if msg.get("image_bytes"):
                 st.download_button(
-                    "⬇️ Download generated image",
+                    "⬇️ Download Image",
                     data=msg["image_bytes"],
                     file_name="liba-ai-generated-image.png",
                     mime="image/png",
                     key=f"download_{msg.get('image_id', uuid.uuid4().hex)}",
                 )
 
-# Mobile-friendly attachment area positioned directly above the chat bar.
+# Gemini-style compact action bar positioned directly above the chat input.
 voice_prompt = None
-with st.expander("📎 Attach Image / Document / Voice", expanded=False):
-    uploaded_img = st.file_uploader(
-        "🖼️ Vision Image (PNG, JPG, WEBP)",
-        type=["png", "jpg", "jpeg", "webp"],
-        key="chat_image_uploader",
-    )
-    uploaded_doc = st.file_uploader(
-        "📄 Document (PDF, Excel, Word, TXT)",
-        type=["pdf", "xlsx", "docx", "txt", "csv"],
-        key="chat_document_uploader",
-    )
-    if hasattr(st, "audio_input"):
-        audio_value = st.audio_input("🎙️ Voice Mic (Record & Auto-Send)", key="chat_voice_input")
-    else:
-        audio_value = None
+action_col, status_col = st.columns([1, 5])
+with action_col:
+    with st.popover("➕", use_container_width=True):
+        st.markdown("#### Add to LIBA AI")
+        uploaded_img = st.file_uploader(
+            "🖼️ Upload Photo / Image",
+            type=["png", "jpg", "jpeg", "webp"],
+            key="chat_image_uploader",
+        )
+        uploaded_doc = st.file_uploader(
+            "📄 Upload Document",
+            type=["pdf", "xlsx", "docx", "txt", "csv"],
+            key="chat_document_uploader",
+        )
+        if hasattr(st, "audio_input"):
+            audio_value = st.audio_input("🎙️ Record voice", key="chat_voice_input")
+        else:
+            audio_value = None
+        generate_image_mode = st.toggle("🎨 Generate Image Mode", value=False, key="generate_image_mode")
+        use_web_search = st.toggle("🌐 Live Web Search (Tavily)", value=True, key="live_web_search")
 
-    file_context = ""
-    if uploaded_doc is not None:
-        extracted = extract_file_text(uploaded_doc)
-        if extracted:
-            file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
-            st.caption(f"✅ Active document: {uploaded_doc.name}")
-    if uploaded_img is not None:
-        st.image(uploaded_img, caption="Active Vision Image", width=240)
+        if uploaded_img is not None:
+            st.caption(f"🖼️ {uploaded_img.name}")
+        if uploaded_doc is not None:
+            st.caption(f"📄 {uploaded_doc.name}")
 
-    # Handle voice input after the expander's audio widget is initialized.
-    if audio_value is not None:
-        audio_bytes = audio_value.getvalue()
-        audio_id = hash(audio_bytes)
-        if audio_id != st.session_state.last_audio_id:
-            st.session_state.last_audio_id = audio_id
-            with st.spinner("🎙️ Transcribing voice..."):
-                try:
-                    if groq_client is None:
-                        st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
-                        transcription = None
-                    else:
-                        transcription = groq_client.audio.transcriptions.create(
-                            file=("voice.wav", audio_bytes),
-                            model="whisper-large-v3-turbo",
-                        )
-                    if transcription is not None:
-                        voice_prompt = transcription.text
-                except Exception as e:
-                    st.error(f"Voice transcription error: {e}")
+file_context = ""
+if uploaded_doc is not None:
+    extracted = extract_file_text(uploaded_doc)
+    if extracted:
+        file_context = f"\n\nUploaded Document ({uploaded_doc.name}) Content:\n{extracted}\nAnswer user questions using this document content accurately."
+
+if uploaded_img is not None:
+    st.session_state.active_image_name = uploaded_img.name
+if uploaded_doc is not None:
+    st.session_state.active_doc_name = uploaded_doc.name
+
+badges = []
+if uploaded_img is not None:
+    badges.append("🖼️ Photo attached")
+if uploaded_doc is not None:
+    badges.append("📄 Doc attached")
+if generate_image_mode:
+    badges.append("🎨 Image Mode ON")
+if use_web_search:
+    badges.append("🌐 Search ON")
+with status_col:
+    st.markdown(" ".join(f"`{badge}`" for badge in badges) if badges else "`✨ Ready`")
+
+# Handle voice input after the popover's audio widget is initialized.
+if audio_value is not None:
+    audio_bytes = audio_value.getvalue()
+    audio_id = hash(audio_bytes)
+    if audio_id != st.session_state.last_audio_id:
+        st.session_state.last_audio_id = audio_id
+        with st.spinner("🎙️ Transcribing voice..."):
+            try:
+                if groq_client is None:
+                    st.error("GROQ_API_KEY is not configured, so voice transcription is unavailable.")
+                    transcription = None
+                else:
+                    transcription = groq_client.audio.transcriptions.create(
+                        file=("voice.wav", audio_bytes),
+                        model="whisper-large-v3-turbo",
+                    )
+                if transcription is not None:
+                    voice_prompt = transcription.text
+            except Exception as e:
+                st.error(f"Voice transcription error: {e}")
 
 # Collect User Prompt (Text, Voice, or Quick Card)
 text_prompt = st.chat_input("Ask LIBA AI anything (Tamil / Tanglish / English)...")
@@ -390,12 +458,15 @@ if prompt:
     image_url = None
     image_bytes = None
     image_id = None
-    is_image_request = is_image_generation_request(prompt)
+    is_image_request = generate_image_mode or is_image_generation_request(prompt)
 
     with st.chat_message("assistant", avatar="⚛️"):
         if is_image_request:
             with st.spinner("🎨 Creating your image..."):
-                refined_prompt = refine_image_prompt(prompt)
+                if uploaded_img is not None:
+                    refined_prompt = refine_reference_image_prompt(prompt, uploaded_img)
+                else:
+                    refined_prompt = refine_image_prompt(prompt, model_choice)
                 image_url = pollinations_image_url(refined_prompt)
                 image_bytes = download_image_bytes(image_url)
             st.markdown(f"Here is your generated image for: **{refined_prompt}**")
@@ -406,7 +477,7 @@ if prompt:
             image_id = uuid.uuid4().hex
             if image_bytes:
                 st.download_button(
-                    "⬇️ Download generated image",
+                    "⬇️ Download Image",
                     data=image_bytes,
                     file_name="liba-ai-generated-image.png",
                     mime="image/png",

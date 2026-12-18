@@ -422,12 +422,22 @@ if prompt:
                             f"Turn this into a vivid, detailed photorealistic image generation prompt (output ONLY the prompt text): {prompt}"
                         )
 
-                    encoded_p = urllib.parse.quote(final_img_prompt[:900])
-                    seed = random.randint(1, 999999)
-                    img_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={seed}"
-                    req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"})
-                    with urllib.request.urlopen(req, timeout=35) as resp:
-                        gen_bytes = resp.read()
+                    encoded_p = urllib.parse.quote(final_img_prompt[:500])
+                    gen_bytes = None
+                    last_err = None
+                    for attempt in range(3):
+                        seed = random.randint(1, 999999)
+                        img_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={seed}"
+                        req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"})
+                        try:
+                            with urllib.request.urlopen(req, timeout=60) as resp:
+                                gen_bytes = resp.read()
+                            break
+                        except Exception as e:
+                            last_err = e
+                            time.sleep(3)
+                    if not gen_bytes:
+                        raise last_err or RuntimeError("Image service unavailable")
 
                     reply_text = f"✨ Generated image for: *{final_img_prompt}*"
                     st.markdown(reply_text)

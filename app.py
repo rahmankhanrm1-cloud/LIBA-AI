@@ -318,7 +318,7 @@ for idx, msg in enumerate(messages):
                             st.error(f"Webhook error: {e}")
 
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
-bottom_container = st._bottom if hasattr(st, "_bottom") else st.container()
+bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
     with st.popover("➕"):
         st.markdown("**📎 Multimodal & Tools**")

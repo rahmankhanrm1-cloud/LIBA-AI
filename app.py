@@ -24,8 +24,15 @@ st.set_page_config(
 )
 
 # Safe API Clients Setup
-groq_key = st.secrets.get("GROQ_API_KEY", "")
-tavily_key = st.secrets.get("TAVILY_API_KEY", "")
+def get_secret(name):
+    try:
+        return st.secrets.get(name, "")
+    except Exception:
+        return os.environ.get(name, "")
+
+
+groq_key = get_secret("GROQ_API_KEY")
+tavily_key = get_secret("TAVILY_API_KEY")
 groq_client = Groq(api_key=groq_key) if groq_key else None
 tavily_client = TavilyClient(api_key=tavily_key) if tavily_key else None
 

@@ -10,7 +10,6 @@ import requests
 from bs4 import BeautifulSoup
 import streamlit as st
 from openai import OpenAI
-from tavily import TavilyClient
 from pypdf import PdfReader
 import openpyxl
 import docx
@@ -33,9 +32,7 @@ def get_secret(name):
 
 openai_key = get_secret("OPENAI_API_KEY")
 openai_model = get_secret("OPENAI_MODEL") or "gpt-4o-mini"
-tavily_key = get_secret("TAVILY_API_KEY")
 openai_client = OpenAI(api_key=openai_key) if openai_key else None
-tavily_client = TavilyClient(api_key=tavily_key) if tavily_key else None
 
 # Custom Gemini + ChatGPT Inspired Dark UI Styling (Mobile-Safe)
 st.markdown("""
@@ -172,14 +169,6 @@ def extract_urls_content(urls):
     extracted_parts = []
     for url in urls[:2]:
         content = ""
-        if tavily_client:
-            try:
-                res = tavily_client.extract(urls=[url])
-                items = res.get("results", [])
-                if items:
-                    content = items[0].get("raw_content", "")[:12000]
-            except Exception:
-                content = ""
         if not content:
             try:
                 resp = requests.get(url, timeout=8, headers={"User-Agent": "Mozilla/5.0"})
@@ -461,12 +450,15 @@ if prompt:
             api_context = fetch_free_api_context(free_api_preset)
 
             web_context = ""
-            if use_web_search and tavily_client and uploaded_doc is None and uploaded_img is None and not urls_found:
+            if use_web_search and openai_client and uploaded_doc is None and uploaded_img is None and not urls_found:
                 with st.spinner("🌐 Searching live web..."):
                     try:
-                        search_result = tavily_client.search(query=prompt, max_results=3)
-                        results_text = "\n".join([f"- {r['title']}: {r['content']} ({r['url']})" for r in search_result.get("results", [])])
-                        web_context = f"\n\nLatest Web Search Results:\n{results_text}\nCite source links naturally when helpful."
+                        search_resp = openai_client.responses.create(
+                            model=openai_model,
+                            tools=[{"type": "web_search"}],
+                            input=f"Search the web and summarise the latest relevant facts with source links for: {prompt}",
+                        )
+                        web_context = f"\n\nLatest Web Search Results:\n{search_resp.output_text}\nCite source links naturally when helpful."
                     except Exception:
                         web_context = ""
 

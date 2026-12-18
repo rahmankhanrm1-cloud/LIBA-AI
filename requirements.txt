@@ -1,6 +1,5 @@
 streamlit
 openai
-tavily-python
 pypdf
 openpyxl
 python-docx

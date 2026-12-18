@@ -9,7 +9,7 @@ import urllib.request
 import requests
 from bs4 import BeautifulSoup
 import streamlit as st
-from groq import Groq
+from openai import OpenAI
 from tavily import TavilyClient
 from pypdf import PdfReader
 import openpyxl
@@ -31,9 +31,10 @@ def get_secret(name):
         return os.environ.get(name, "")
 
 
-groq_key = get_secret("GROQ_API_KEY")
+openai_key = get_secret("OPENAI_API_KEY")
+openai_model = get_secret("OPENAI_MODEL") or "gpt-4o-mini"
 tavily_key = get_secret("TAVILY_API_KEY")
-groq_client = Groq(api_key=groq_key) if groq_key else None
+openai_client = OpenAI(api_key=openai_key) if openai_key else None
 tavily_client = TavilyClient(api_key=tavily_key) if tavily_key else None
 
 # Custom Gemini + ChatGPT Inspired Dark UI Styling (Mobile-Safe)
@@ -238,10 +239,10 @@ with st.sidebar:
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 ROUTING_MODES = {
-    "⚡ Auto — Smart Routing": ("openai/gpt-oss-120b", ""),
-    "🚀 Fast — Everyday Help": ("openai/gpt-oss-20b", "Be concise, fast, and direct."),
-    "🧠 Thinking — Deep Reasoning": ("openai/gpt-oss-120b", "Think step-by-step carefully and provide deep, structured reasoning."),
-    "👁️ Vision & Multilingual": ("qwen/qwen3.8-27b", "Excel in visual details and natural Tamil, Tanglish, and English responses."),
+    "⚡ Auto — Smart Routing": (openai_model, ""),
+    "🚀 Fast — Everyday Help": (openai_model, "Be concise, fast, and direct."),
+    "🧠 Thinking — Deep Reasoning": (openai_model, "Think step-by-step carefully and provide deep, structured reasoning."),
+    "👁️ Vision & Multilingual": (openai_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
 }
 
 selected_mode = st.selectbox(
@@ -370,16 +371,16 @@ with bottom_container:
 
 # Handle Voice Transcription
 voice_prompt = None
-if audio_value is not None and groq_client:
+if audio_value is not None and openai_client:
     audio_bytes = audio_value.getvalue()
     audio_id = hash(audio_bytes)
     if audio_id != st.session_state.last_audio_id:
         st.session_state.last_audio_id = audio_id
         with st.spinner("🎙️ Transcribing voice..."):
             try:
-                transcription = groq_client.audio.transcriptions.create(
+                transcription = openai_client.audio.transcriptions.create(
                     file=("voice.wav", audio_bytes),
-                    model="whisper-large-v3-turbo",
+                    model="whisper-1",
                 )
                 voice_prompt = transcription.text
             except Exception as e:
@@ -388,8 +389,8 @@ if audio_value is not None and groq_client:
 prompt = voice_prompt or text_prompt
 
 if prompt:
-    if not groq_client:
-        st.error("⚠️ GROQ_API_KEY is missing in Streamlit Secrets.")
+    if not openai_client:
+        st.error("⚠️ OPENAI_API_KEY is missing in Streamlit Secrets.")
         st.stop()
 
     if len(messages) == 0:
@@ -410,8 +411,8 @@ if prompt:
                     if uploaded_img is not None:
                         img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
                         mime_type = uploaded_img.type or "image/jpeg"
-                        ref_res = groq_client.chat.completions.create(
-                            model="qwen/qwen3.8-27b",
+                        ref_res = openai_client.chat.completions.create(
+                            model=openai_model,
                             messages=[{
                                 "role": "user",
                                 "content": [
@@ -422,8 +423,8 @@ if prompt:
                         )
                         final_img_prompt = ref_res.choices[0].message.content.strip()
                     else:
-                        refine_res = groq_client.chat.completions.create(
-                            model="openai/gpt-oss-20b",
+                        refine_res = openai_client.chat.completions.create(
+                            model=openai_model,
                             messages=[{"role": "user", "content": f"Turn this into a vivid, detailed photorealistic image generation prompt (output ONLY the prompt text): {prompt}"}],
                         )
                         final_img_prompt = refine_res.choices[0].message.content.strip()
@@ -488,8 +489,8 @@ if prompt:
                     if uploaded_img is not None:
                         img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
                         mime_type = uploaded_img.type or "image/jpeg"
-                        chat_completion = groq_client.chat.completions.create(
-                            model="qwen/qwen3.8-27b",
+                        chat_completion = openai_client.chat.completions.create(
+                            model=openai_model,
                             messages=[
                                 {"role": "system", "content": system_prompt},
                                 {
@@ -503,7 +504,7 @@ if prompt:
                         )
                     else:
                         clean_history = [{"role": m["role"], "content": m["content"]} for m in messages]
-                        chat_completion = groq_client.chat.completions.create(
+                        chat_completion = openai_client.chat.completions.create(
                             model=model_choice,
                             messages=[{"role": "system", "content": system_prompt}] + clean_history,
                         )

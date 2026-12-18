@@ -9,7 +9,8 @@ import urllib.request
 import requests
 from bs4 import BeautifulSoup
 import streamlit as st
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from pypdf import PdfReader
 import openpyxl
 import docx
@@ -30,9 +31,23 @@ def get_secret(name):
         return os.environ.get(name, "")
 
 
-openai_key = get_secret("OPENAI_API_KEY")
-openai_model = get_secret("OPENAI_MODEL") or "gpt-4o-mini"
-openai_client = OpenAI(api_key=openai_key) if openai_key else None
+gemini_key = get_secret("GEMINI_API_KEY") or get_secret("GOOGLE_API_KEY")
+gemini_model = get_secret("GEMINI_MODEL") or "gemini-3.5-flash-lite"
+gemini_client = genai.Client(api_key=gemini_key) if gemini_key else None
+
+def gemini_text(contents, system_instruction=None, use_search=False):
+    """Single Gemini call. Later providers (Groq/OpenRouter) can be added
+    here as fallbacks when Gemini hits its free-tier limit."""
+    config_kwargs = {}
+    if system_instruction:
+        config_kwargs["system_instruction"] = system_instruction
+    if use_search:
+        config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
+    config = types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
+    resp = gemini_client.models.generate_content(
+        model=gemini_model, contents=contents, config=config
+    )
+    return (resp.text or "").strip()
 
 # Custom Gemini + ChatGPT Inspired Dark UI Styling (Mobile-Safe)
 st.markdown("""
@@ -228,10 +243,10 @@ with st.sidebar:
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 ROUTING_MODES = {
-    "⚡ Auto — Smart Routing": (openai_model, ""),
-    "🚀 Fast — Everyday Help": (openai_model, "Be concise, fast, and direct."),
-    "🧠 Thinking — Deep Reasoning": (openai_model, "Think step-by-step carefully and provide deep, structured reasoning."),
-    "👁️ Vision & Multilingual": (openai_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
+    "⚡ Auto — Smart Routing": (gemini_model, ""),
+    "🚀 Fast — Everyday Help": (gemini_model, "Be concise, fast, and direct."),
+    "🧠 Thinking — Deep Reasoning": (gemini_model, "Think step-by-step carefully and provide deep, structured reasoning."),
+    "👁️ Vision & Multilingual": (gemini_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
 }
 
 selected_mode = st.selectbox(
@@ -360,26 +375,25 @@ with bottom_container:
 
 # Handle Voice Transcription
 voice_prompt = None
-if audio_value is not None and openai_client:
+if audio_value is not None and gemini_client:
     audio_bytes = audio_value.getvalue()
     audio_id = hash(audio_bytes)
     if audio_id != st.session_state.last_audio_id:
         st.session_state.last_audio_id = audio_id
         with st.spinner("🎙️ Transcribing voice..."):
             try:
-                transcription = openai_client.audio.transcriptions.create(
-                    file=("voice.wav", audio_bytes),
-                    model="whisper-1",
-                )
-                voice_prompt = transcription.text
+                voice_prompt = gemini_text([
+                    types.Part.from_bytes(data=audio_bytes, mime_type="audio/wav"),
+                    "Transcribe this voice message exactly as spoken. Output only the transcription.",
+                ])
             except Exception as e:
                 st.error(f"Voice error: {e}")
 
 prompt = voice_prompt or text_prompt
 
 if prompt:
-    if not openai_client:
-        st.error("⚠️ OPENAI_API_KEY is missing in Streamlit Secrets.")
+    if not gemini_client:
+        st.error("⚠️ GEMINI_API_KEY is missing in Streamlit Secrets.")
         st.stop()
 
     if len(messages) == 0:
@@ -398,25 +412,15 @@ if prompt:
             with st.spinner("🎨 Creating your image..."):
                 try:
                     if uploaded_img is not None:
-                        img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
                         mime_type = uploaded_img.type or "image/jpeg"
-                        ref_res = openai_client.chat.completions.create(
-                            model=openai_model,
-                            messages=[{
-                                "role": "user",
-                                "content": [
-                                    {"type": "text", "text": f"Inspect the attached photo and write a single detailed, photorealistic image-generation prompt describing the exact person from the photo (gender, approximate age, ethnicity, hairstyle, facial hair, facial features, and outfit) placed into this requested scene: '{prompt}'. Output ONLY the final image prompt text, nothing else."},
-                                    {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{img_b64}"}},
-                                ],
-                            }],
-                        )
-                        final_img_prompt = ref_res.choices[0].message.content.strip()
+                        final_img_prompt = gemini_text([
+                            types.Part.from_bytes(data=uploaded_img.getvalue(), mime_type=mime_type),
+                            f"Inspect the attached photo and write a single detailed, photorealistic image-generation prompt describing the exact person from the photo (gender, approximate age, ethnicity, hairstyle, facial hair, facial features, and outfit) placed into this requested scene: '{prompt}'. Output ONLY the final image prompt text, nothing else.",
+                        ])
                     else:
-                        refine_res = openai_client.chat.completions.create(
-                            model=openai_model,
-                            messages=[{"role": "user", "content": f"Turn this into a vivid, detailed photorealistic image generation prompt (output ONLY the prompt text): {prompt}"}],
+                        final_img_prompt = gemini_text(
+                            f"Turn this into a vivid, detailed photorealistic image generation prompt (output ONLY the prompt text): {prompt}"
                         )
-                        final_img_prompt = refine_res.choices[0].message.content.strip()
 
                     encoded_p = urllib.parse.quote(final_img_prompt[:900])
                     seed = random.randint(1, 999999)
@@ -450,15 +454,14 @@ if prompt:
             api_context = fetch_free_api_context(free_api_preset)
 
             web_context = ""
-            if use_web_search and openai_client and uploaded_doc is None and uploaded_img is None and not urls_found:
+            if use_web_search and gemini_client and uploaded_doc is None and uploaded_img is None and not urls_found:
                 with st.spinner("🌐 Searching live web..."):
                     try:
-                        search_resp = openai_client.responses.create(
-                            model=openai_model,
-                            tools=[{"type": "web_search"}],
-                            input=f"Search the web and summarise the latest relevant facts with source links for: {prompt}",
+                        search_text = gemini_text(
+                            f"Search the web and summarise the latest relevant facts with source links for: {prompt}",
+                            use_search=True,
                         )
-                        web_context = f"\n\nLatest Web Search Results:\n{search_resp.output_text}\nCite source links naturally when helpful."
+                        web_context = f"\n\nLatest Web Search Results:\n{search_text}\nCite source links naturally when helpful."
                     except Exception:
                         web_context = ""
 
@@ -479,28 +482,23 @@ if prompt:
             with st.spinner("⚡ LIBA AI is thinking..."):
                 try:
                     if uploaded_img is not None:
-                        img_b64 = base64.b64encode(uploaded_img.getvalue()).decode("utf-8")
                         mime_type = uploaded_img.type or "image/jpeg"
-                        chat_completion = openai_client.chat.completions.create(
-                            model=openai_model,
-                            messages=[
-                                {"role": "system", "content": system_prompt},
-                                {
-                                    "role": "user",
-                                    "content": [
-                                        {"type": "text", "text": prompt},
-                                        {"type": "image_url", "image_url": {"url": f"data:{mime_type};base64,{img_b64}"}},
-                                    ],
-                                },
+                        reply = gemini_text(
+                            [
+                                types.Part.from_bytes(data=uploaded_img.getvalue(), mime_type=mime_type),
+                                prompt,
                             ],
+                            system_instruction=system_prompt,
                         )
                     else:
-                        clean_history = [{"role": m["role"], "content": m["content"]} for m in messages]
-                        chat_completion = openai_client.chat.completions.create(
-                            model=model_choice,
-                            messages=[{"role": "system", "content": system_prompt}] + clean_history,
-                        )
-                    reply = chat_completion.choices[0].message.content
+                        history = [
+                            types.Content(
+                                role="model" if m["role"] == "assistant" else "user",
+                                parts=[types.Part.from_text(text=m["content"])],
+                            )
+                            for m in messages
+                        ]
+                        reply = gemini_text(history, system_instruction=system_prompt)
                 except Exception as e:
                     reply = f"⚠️ API Error: {e}"
 

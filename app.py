@@ -52,10 +52,10 @@ def gemini_text(contents, system_instruction=None, use_search=False):
 # Gemini / ChatGPT-style UI (mobile-first)
 st.markdown("""
 <style>
-    :root { --liba-bg:#131314; --liba-surface:#1e1f20; --liba-surface2:#282a2c;
-            --liba-text:#e3e3e3; --liba-muted:#9aa0a6; --liba-accent:#8ab4f8; }
+    :root { --liba-bg:#1f1e1d; --liba-surface:#262523; --liba-surface2:#30302e;
+            --liba-text:#f0eee6; --liba-muted:#a8a29a; --liba-accent:#d97757; }
     .stApp { background:var(--liba-bg); color:var(--liba-text);
-             font-family:"Google Sans","Segoe UI",system-ui,sans-serif; }
+             font-family:system-ui,"Segoe UI",sans-serif; }
     header[data-testid="stHeader"] { background:transparent; }
     #MainMenu, footer, [data-testid="stToolbar"], [data-testid="stDecoration"] { display:none !important; }
     .block-container { max-width:820px; padding:0.6rem 1rem 7rem 1rem; }
@@ -68,22 +68,26 @@ st.markdown("""
     section[data-testid="stSidebar"] .stButton > button:hover { background:var(--liba-surface2); }
     section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
         background:var(--liba-surface2); color:var(--liba-text); font-weight:600; }
-    .liba-topbar { display:flex; align-items:center; gap:0.55rem; padding:0.35rem 0 0.2rem 0; }
-    .liba-topbar .name { font-size:1.15rem; font-weight:600; color:var(--liba-text); }
+    .liba-topbar { display:flex; align-items:center; justify-content:center; gap:0.3rem; padding:0.45rem 0 0.2rem 0; }
+    .liba-topbar .name { font-family:Georgia,'Times New Roman',serif; font-size:1.45rem; letter-spacing:2px; color:var(--liba-text); }
+    .liba-star { color:var(--liba-accent); font-size:1.1rem; vertical-align:super; }
+    .liba-hero-star { text-align:center; color:var(--liba-accent); font-size:3rem; line-height:1; }
+    .liba-side-head { font-family:Georgia,'Times New Roman',serif; font-size:1.5rem; letter-spacing:2px; color:var(--liba-text); padding:0.3rem 0 0.7rem 0; }
+    .liba-side-label { color:var(--liba-muted); font-size:0.72rem; letter-spacing:1.6px; margin:1.1rem 0 0.35rem 0.9rem; }
+    .liba-profile { display:flex; align-items:center; gap:0.7rem; margin-top:2rem; padding:0.8rem 0.4rem; border-top:1px solid rgba(255,255,255,0.07); }
+    .liba-avatar { width:40px; height:40px; border-radius:999px; background:var(--liba-accent); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; }
     .liba-topbar .tag { font-size:0.68rem; color:var(--liba-muted); letter-spacing:1.2px; }
     [data-testid="stSelectbox"] > div > div {
         background:var(--liba-surface); border:1px solid rgba(255,255,255,0.08);
         border-radius:999px; color:var(--liba-text); font-size:0.85rem; }
-    .liba-hero { padding:3.2rem 0.2rem 1.4rem 0.2rem; }
-    .liba-hello { font-size:2.35rem; line-height:1.15; font-weight:600;
-        background:linear-gradient(74deg,#4285f4 0%,#9b72cb 45%,#d96570 90%);
-        -webkit-background-clip:text; -webkit-text-fill-color:transparent; }
-    .liba-subtitle { color:var(--liba-muted); font-size:1.45rem; font-weight:500; margin-top:0.15rem; }
+    .liba-hero { padding:4.2rem 0.2rem 1.6rem 0.2rem; text-align:center; }
+    .liba-hello { font-family:Georgia,'Times New Roman',serif; font-size:2.5rem; line-height:1.15; font-weight:500; color:var(--liba-text); margin-top:0.8rem; }
+    .liba-subtitle { color:var(--liba-muted); font-size:1.05rem; margin-top:0.45rem; }
     .stButton > button[kind="secondary"] {
         background:var(--liba-surface); border:1px solid rgba(255,255,255,0.07);
-        color:var(--liba-text); border-radius:16px; padding:0.85rem 1rem;
+        color:var(--liba-text); border-radius:14px; padding:0.7rem 0.85rem;
         text-align:left; justify-content:flex-start; white-space:normal;
-        min-height:64px; font-size:0.92rem; line-height:1.35; }
+        min-height:58px; font-size:0.85rem; line-height:1.35; }
     .stButton > button[kind="secondary"]:hover { background:var(--liba-surface2);
         border-color:rgba(255,255,255,0.14); color:#fff; }
     [data-testid="stChatMessage"] { background:transparent; border:none;
@@ -92,7 +96,7 @@ st.markdown("""
     [data-testid="stBottom"] { background:linear-gradient(transparent,var(--liba-bg) 32%); }
     [data-testid="stBottom"] .block-container { padding-bottom:0.7rem; }
     [data-testid="stChatInput"] { background:var(--liba-surface2) !important;
-        border:1px solid rgba(255,255,255,0.09) !important; border-radius:28px !important;
+        border:1px solid rgba(255,255,255,0.09) !important; border-radius:22px !important;
         box-shadow:0 4px 24px rgba(0,0,0,0.35); }
     [data-testid="stChatInput"] textarea { color:var(--liba-text) !important;
         font-size:1rem !important; padding:0.85rem 0.4rem !important; }
@@ -105,12 +109,12 @@ st.markdown("""
         border:1px solid rgba(255,255,255,0.09) !important;
         color:var(--liba-text) !important; font-size:1.15rem !important; }
     .attach-badge { display:inline-block; padding:3px 11px; border-radius:999px;
-        background:rgba(138,180,248,0.14); border:1px solid rgba(138,180,248,0.35);
-        color:#aecbfa; font-size:0.75rem; margin:0 6px 5px 0; }
+        background:rgba(217,119,87,0.16); border:1px solid rgba(217,119,87,0.4);
+        color:#eda88c; font-size:0.75rem; margin:0 6px 5px 0; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
-        .liba-hello { font-size:1.85rem; } .liba-subtitle { font-size:1.15rem; }
+        .liba-hello { font-size:2rem; }
         .liba-hero { padding-top:2.1rem; }
         .block-container { padding-left:0.75rem; padding-right:0.75rem; }
     }
@@ -154,6 +158,8 @@ if "chats" not in st.session_state:
     st.session_state.current_chat_id = first_id
 if "last_audio_id" not in st.session_state:
     st.session_state.last_audio_id = None
+if "pending_prompt" not in st.session_state:
+    st.session_state.pending_prompt = None
 if "webhook_url" not in st.session_state:
     st.session_state.webhook_url = ""
 
@@ -223,53 +229,59 @@ def fetch_free_api_context(preset):
         return ""
     return ""
 
-# ================= MINIMAL SIDEBAR =================
+# ================= SIDEBAR (Claude-style) =================
 with st.sidebar:
-    if os.path.exists("logo.png"):
-        st.image("logo.png", width=120)
-    else:
-        st.markdown(f"<div style='display:flex;align-items:center;gap:10px;'>{ATOM_SVG}<div><strong style='font-size:1.15rem;color:#F8FAFC;'>LIBA AI</strong><br><span style='font-size:0.7rem;color:#38BDF8;letter-spacing:1.4px;'>NEXT-GEN AI</span></div></div>", unsafe_allow_html=True)
-
-    st.markdown("")
-    if st.button("➕ New Chat", use_container_width=True, type="primary"):
+    st.markdown("<div class='liba-side-head'>LIBA AI<span class='liba-star'>✳</span></div>", unsafe_allow_html=True)
+    search_q = st.text_input("Search chats", placeholder="🔍  Search chats...", label_visibility="collapsed", key="chat_search")
+    if st.button("💬   Chats", use_container_width=True, key="nav_chats"):
+        pass
+    if st.button("🗂️   Projects", use_container_width=True, key="nav_projects"):
+        st.toast("Projects coming soon")
+    if st.button("✨   Artifacts", use_container_width=True, key="nav_artifacts"):
+        st.toast("Artifacts coming soon")
+    if st.button("➕   New Chat", use_container_width=True, type="primary"):
         new_id = str(uuid.uuid4())[:8]
         st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
         st.session_state.current_chat_id = new_id
         st.session_state.last_audio_id = None
         st.rerun()
-
-    st.markdown("---")
-    st.markdown("### 💬 Recent Chats")
+    st.markdown("<div class='liba-side-label'>STARRED</div>", unsafe_allow_html=True)
+    if st.button("⭐   Tamil & Tanglish Translator", use_container_width=True, key="starred_translator"):
+        new_id = str(uuid.uuid4())[:8]
+        st.session_state.chats[new_id] = {"title": "Tamil & Tanglish Translator", "messages": []}
+        st.session_state.current_chat_id = new_id
+        st.session_state.pending_prompt = "Translate between Tamil, Tanglish and English. Ask me what to translate."
+        st.rerun()
+    st.markdown("<div class='liba-side-label'>RECENTS</div>", unsafe_allow_html=True)
     for cid in list(reversed(list(st.session_state.chats.keys()))):
         chat_title = st.session_state.chats[cid]["title"]
-        if st.button(f"💭 {chat_title[:24]}", key=f"chat_{cid}", use_container_width=True):
+        if search_q and search_q.lower() not in chat_title.lower():
+            continue
+        if st.button(f"☰   {chat_title[:30]}", key=f"chat_{cid}", use_container_width=True):
             st.session_state.current_chat_id = cid
             st.rerun()
+    st.markdown(
+        "<div class='liba-profile'><div class='liba-avatar'>R</div>"
+        "<div><div style='font-weight:600;'>Rahman</div>"
+        "<div style='color:var(--liba-muted);font-size:0.8rem;'>Free plan</div></div></div>",
+        unsafe_allow_html=True,
+    )
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 ROUTING_MODES = {
-    "⚡ Auto — Smart Routing": (gemini_model, ""),
-    "🚀 Fast — Everyday Help": (gemini_model, "Be concise, fast, and direct."),
-    "🧠 Thinking — Deep Reasoning": (gemini_model, "Think step-by-step carefully and provide deep, structured reasoning."),
-    "👁️ Vision & Multilingual": (gemini_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
+    "Auto": (gemini_model, ""),
+    "Fast": (gemini_model, "Be concise, fast, and direct."),
+    "Thinking": (gemini_model, "Think step-by-step carefully and provide deep, structured reasoning."),
+    "Vision": (gemini_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
 }
 
-top_left, top_right = st.columns([3, 2], vertical_alignment="center")
-with top_left:
-    st.markdown(
-        f"<div class='liba-topbar'>{ATOM_SVG}<div>"
-        "<div class='name'>LIBA AI</div>"
-        "<div class='tag'>NEXT-GEN AI</div></div></div>",
-        unsafe_allow_html=True,
-    )
-with top_right:
-    selected_mode = st.selectbox(
-        "Thinking Mode",
-        list(ROUTING_MODES.keys()),
-        label_visibility="collapsed",
-    )
+st.markdown(
+    "<div class='liba-topbar'><span class='name'>LIBA AI</span>"
+    "<span class='liba-star'>✳</span></div>",
+    unsafe_allow_html=True,
+)
+selected_mode = st.session_state.get("mode_select", "Auto")
 model_choice, mode_instruction = ROUTING_MODES[selected_mode]
-
 # Active Chat Reference
 current_chat = st.session_state.chats[st.session_state.current_chat_id]
 messages = current_chat["messages"]
@@ -279,22 +291,23 @@ suggestion_prompt = None
 if len(messages) == 0:
     st.markdown(
         "<div class='liba-hero'>"
+        "<div class='liba-hero-star'>✳</div>"
         "<div class='liba-hello'>Hello, Rahman</div>"
         "<div class='liba-subtitle'>How can I help you today?</div>"
         "</div>",
         unsafe_allow_html=True,
     )
     suggestions = [
-        "💡 Explain something simply\nTamil / Tanglish / English",
-        "🎨 Make image sea view looking\nCreate a picture for me",
-        "🌐 Latest Kuwait news today\nSearch the live web",
-        "📄 Help me write a letter\nJob application / formal email",
+        "💡 Explain simply\nTamil / English",
+        "🌐 Kuwait news today\nLive web search",
+        "🎨 Create an image\nSea view or art",
+        "📄 Write a letter\nJob or email",
     ]
-    chip_cols = st.columns(2)
+    chip_cols = st.columns(4)
     for i, s in enumerate(suggestions):
-        with chip_cols[i % 2]:
+        with chip_cols[i]:
             if st.button(s, key=f"chip_{i}", use_container_width=True):
-                suggestion_prompt = s.split("\n")[0].split(" ", 1)[1]
+                suggestion_prompt = {"Explain simply": "Explain something simply in Tamil / Tanglish / English", "Kuwait news today": "Latest Kuwait news today", "Create an image": "Make image sea view looking", "Write a letter": "Help me write a job application letter"}[s.split("\n")[0].split(" ", 1)[1]]
 
 # Render Existing Messages + Connectors & Live HTML Preview
 for idx, msg in enumerate(messages):
@@ -396,7 +409,10 @@ with bottom_container:
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 
-    text_prompt = st.chat_input("Ask LIBA AI")
+    mode_col_l, mode_col_r = st.columns([3, 1])
+    with mode_col_r:
+        st.selectbox("Mode", list(ROUTING_MODES.keys()), label_visibility="collapsed", key="mode_select")
+    text_prompt = st.chat_input("Ask LIBA AI...")
     st.markdown("<div class='liba-disclaimer'>LIBA AI can make mistakes. Check important information.</div>", unsafe_allow_html=True)
 
 # Handle Voice Transcription
@@ -415,7 +431,8 @@ if audio_value is not None and gemini_client:
             except Exception as e:
                 st.error(f"Voice error: {e}")
 
-prompt = voice_prompt or text_prompt or suggestion_prompt
+prompt = voice_prompt or text_prompt or suggestion_prompt or st.session_state.pending_prompt
+st.session_state.pending_prompt = None
 
 if prompt:
     if not gemini_client:

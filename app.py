@@ -90,11 +90,20 @@ st.markdown("""
         min-height:58px; font-size:0.85rem; line-height:1.35; }
     .stButton > button[kind="secondary"]:hover { background:var(--liba-surface2);
         border-color:rgba(255,255,255,0.14); color:#fff; }
+    .stButton > button p { white-space:normal !important; overflow:visible !important;
+        text-overflow:clip !important; }
+    [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {
+        display:flex !important; visibility:visible !important; opacity:1 !important;
+        color:var(--liba-text) !important; background:var(--liba-surface) !important;
+        border:1px solid rgba(255,255,255,0.1) !important; border-radius:999px !important;
+        width:40px !important; height:40px !important; top:0.7rem !important; left:0.7rem !important;
+        align-items:center !important; justify-content:center !important; z-index:1000001 !important; }
     [data-testid="stChatMessage"] { background:transparent; border:none;
         padding:0.55rem 0.2rem; margin-bottom:0.35rem; }
     [data-testid="stChatMessage"] p { font-size:1rem; line-height:1.65; }
-    [data-testid="stBottom"] { background:linear-gradient(transparent,var(--liba-bg) 32%); }
-    [data-testid="stBottom"] .block-container { padding-bottom:0.7rem; }
+    [data-testid="stBottom"], [data-testid="stBottom"] > div,
+    [data-testid="stBottomBlockContainer"] { background:var(--liba-bg) !important; }
+    [data-testid="stBottom"] .block-container { padding-top:0.4rem; padding-bottom:0.7rem; }
     [data-testid="stChatInput"] { background:var(--liba-surface2) !important;
         border:1px solid rgba(255,255,255,0.09) !important; border-radius:22px !important;
         box-shadow:0 4px 24px rgba(0,0,0,0.35); }
@@ -363,39 +372,43 @@ for idx, msg in enumerate(messages):
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
 bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
-    with st.popover("➕"):
-        st.markdown("**📎 Multimodal & Tools**")
-        uploaded_img = st.file_uploader("🖼️ Photo / Reference Image", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
-        uploaded_doc = st.file_uploader("📄 Document (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
-        audio_value = st.audio_input("🎙️ Voice Mic", key="plus_mic") if hasattr(st, "audio_input") else None
+    ctrl_l, ctrl_mid, ctrl_r = st.columns([1, 4, 2], vertical_alignment="center")
+    with ctrl_l:
+        with st.popover("➕"):
+            st.markdown("**📎 Multimodal & Tools**")
+            uploaded_img = st.file_uploader("🖼️ Photo / Reference Image", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
+            uploaded_doc = st.file_uploader("📄 Document (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
+            audio_value = st.audio_input("🎙️ Voice Mic", key="plus_mic") if hasattr(st, "audio_input") else None
 
-        col_t1, col_t2 = st.columns(2)
-        with col_t1:
-            create_img_mode = st.toggle("🎨 Create Image", value=False)
-        with col_t2:
-            use_web_search = st.toggle("🌐 Web Search", value=True)
+            col_t1, col_t2 = st.columns(2)
+            with col_t1:
+                create_img_mode = st.toggle("🎨 Create Image", value=False)
+            with col_t2:
+                use_web_search = st.toggle("🌐 Web Search", value=True)
 
-        st.markdown("---")
-        st.markdown("**🔌 App Connectors & Free APIs**")
-        canva_mode = st.toggle("🎨 Canva Design Layout Mode", value=False)
-        free_api_preset = st.selectbox(
-            "🌐 Free Live API",
-            ["None", "Live Weather (Kuwait - Open-Meteo)", "Currency Rates (Frankfurter API)", "Tech News (HackerNews API)"],
-            key="free_api_select"
-        )
-        st.text_input(
-            "⚡ Webhook URL (Make / n8n / Zapier / GAS)",
-            placeholder="https://hook.make.com/...",
-            key="webhook_url"
-        )
-        g1, g2, g3 = st.columns(3)
-        with g1:
-            st.link_button("📝 Docs", "https://docs.new", use_container_width=True)
-        with g2:
-            st.link_button("📊 Sheets", "https://sheets.new", use_container_width=True)
-        with g3:
-            st.link_button("🎨 Canva", "https://www.canva.com/create/", use_container_width=True)
+            st.markdown("---")
+            st.markdown("**🔌 App Connectors & Free APIs**")
+            canva_mode = st.toggle("🎨 Canva Design Layout Mode", value=False)
+            free_api_preset = st.selectbox(
+                "🌐 Free Live API",
+                ["None", "Live Weather (Kuwait - Open-Meteo)", "Currency Rates (Frankfurter API)", "Tech News (HackerNews API)"],
+                key="free_api_select"
+            )
+            st.text_input(
+                "⚡ Webhook URL (Make / n8n / Zapier / GAS)",
+                placeholder="https://hook.make.com/...",
+                key="webhook_url"
+            )
+            g1, g2, g3 = st.columns(3)
+            with g1:
+                st.link_button("📝 Docs", "https://docs.new", use_container_width=True)
+            with g2:
+                st.link_button("📊 Sheets", "https://sheets.new", use_container_width=True)
+            with g3:
+                st.link_button("🎨 Canva", "https://www.canva.com/create/", use_container_width=True)
 
+    with ctrl_r:
+        st.selectbox("Mode", list(ROUTING_MODES.keys()), label_visibility="collapsed", key="mode_select")
     # Active attachment badges (only shown when active)
     badges = []
     if uploaded_img is not None:
@@ -409,9 +422,6 @@ with bottom_container:
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 
-    mode_col_l, mode_col_r = st.columns([3, 1])
-    with mode_col_r:
-        st.selectbox("Mode", list(ROUTING_MODES.keys()), label_visibility="collapsed", key="mode_select")
     text_prompt = st.chat_input("Ask LIBA AI...")
     st.markdown("<div class='liba-disclaimer'>LIBA AI can make mistakes. Check important information.</div>", unsafe_allow_html=True)
 

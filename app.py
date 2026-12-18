@@ -437,7 +437,33 @@ if prompt:
         if is_image_request:
             with st.spinner("🎨 Creating your image..."):
                 try:
-                    if uploaded_img is not None:
+                    pollinations_key = get_secret("POLLINATIONS_API_KEY")
+                    if uploaded_img is not None and pollinations_key:
+                        # True photo edit: FLUX.1 Kontext keeps the same person/face
+                        mime_type = uploaded_img.type or "image/jpeg"
+                        edit_prompt = (
+                            f"{prompt}. Keep the exact same person, face, identity, "
+                            "hairstyle and facial features from the photo. Photorealistic."
+                        )
+                        resp = requests.post(
+                            "https://gen.pollinations.ai/v1/images/edits",
+                            headers={"Authorization": f"Bearer {pollinations_key}"},
+                            data={"model": "kontext", "prompt": edit_prompt},
+                            files={"image": (uploaded_img.name, uploaded_img.getvalue(), mime_type)},
+                            timeout=120,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()["data"][0]
+                        if data.get("b64_json"):
+                            gen_bytes = base64.b64decode(data["b64_json"])
+                        else:
+                            gen_bytes = requests.get(data["url"], timeout=60).content
+                        reply_text = f"✨ Edited your photo: *{prompt}*"
+                        st.markdown(reply_text)
+                        st.image(gen_bytes, use_container_width=True)
+                        messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})
+                        st.rerun()
+                    elif uploaded_img is not None:
                         mime_type = uploaded_img.type or "image/jpeg"
                         final_img_prompt = gemini_text([
                             types.Part.from_bytes(data=uploaded_img.getvalue(), mime_type=mime_type),
@@ -517,7 +543,33 @@ if prompt:
 
             with st.spinner("⚡ LIBA AI is thinking..."):
                 try:
-                    if uploaded_img is not None:
+                    pollinations_key = get_secret("POLLINATIONS_API_KEY")
+                    if uploaded_img is not None and pollinations_key:
+                        # True photo edit: FLUX.1 Kontext keeps the same person/face
+                        mime_type = uploaded_img.type or "image/jpeg"
+                        edit_prompt = (
+                            f"{prompt}. Keep the exact same person, face, identity, "
+                            "hairstyle and facial features from the photo. Photorealistic."
+                        )
+                        resp = requests.post(
+                            "https://gen.pollinations.ai/v1/images/edits",
+                            headers={"Authorization": f"Bearer {pollinations_key}"},
+                            data={"model": "kontext", "prompt": edit_prompt},
+                            files={"image": (uploaded_img.name, uploaded_img.getvalue(), mime_type)},
+                            timeout=120,
+                        )
+                        resp.raise_for_status()
+                        data = resp.json()["data"][0]
+                        if data.get("b64_json"):
+                            gen_bytes = base64.b64decode(data["b64_json"])
+                        else:
+                            gen_bytes = requests.get(data["url"], timeout=60).content
+                        reply_text = f"✨ Edited your photo: *{prompt}*"
+                        st.markdown(reply_text)
+                        st.image(gen_bytes, use_container_width=True)
+                        messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})
+                        st.rerun()
+                    elif uploaded_img is not None:
                         mime_type = uploaded_img.type or "image/jpeg"
                         reply = gemini_text(
                             [

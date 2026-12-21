@@ -3,5 +3,6 @@ google-genai
 pypdf
 openpyxl
 python-docx
+fpdf2
 requests
 beautifulsoup4

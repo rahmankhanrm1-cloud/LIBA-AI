@@ -1,4 +1,6 @@
 import os
+import io
+import csv
 import re
 import time
 import random
@@ -107,6 +109,8 @@ st.markdown("""
     [data-testid="stChatInput"] { background:var(--liba-surface2) !important;
         border:1px solid rgba(255,255,255,0.09) !important; border-radius:22px !important;
         box-shadow:0 4px 24px rgba(0,0,0,0.35); }
+    [data-testid="stChatInput"] > div, [data-testid="stChatInput"] textarea {
+        background:transparent !important; }
     [data-testid="stChatInput"] textarea { color:var(--liba-text) !important;
         font-size:1rem !important; padding:0.85rem 0.4rem !important; }
     [data-testid="stChatInput"] button { background:var(--liba-accent) !important;
@@ -323,6 +327,14 @@ for idx, msg in enumerate(messages):
     avatar = "🧑‍💻" if msg["role"] == "user" else "⚛️"
     with st.chat_message(msg["role"], avatar=avatar):
         st.markdown(msg["content"])
+        if msg.get("file_bytes"):
+            st.download_button(
+                f"⬇️ Download {msg.get('file_name', 'file')}",
+                data=msg["file_bytes"],
+                file_name=msg.get("file_name", "liba_ai_file"),
+                mime=msg.get("file_mime", "application/octet-stream"),
+                key=f"dl_file_{idx}",
+            )
         if msg.get("image_bytes"):
             st.image(msg["image_bytes"], use_container_width=True)
             st.download_button(
@@ -460,8 +472,56 @@ if prompt:
     img_triggers = ("make image", "create image", "generate image", "draw ", "make a photo", "create a photo", "generate photo")
     is_image_request = create_img_mode or any(prompt.lower().strip().startswith(t) or t in prompt.lower() for t in img_triggers)
 
+    excel_triggers = ("excel", "xlsx", "spreadsheet", "sheet")
+    is_excel_request = any(w in prompt.lower() for w in excel_triggers) and any(
+        w in prompt.lower() for w in ("make", "create", "generate", "blank", "prepare", "give")
+    )
+
     with st.chat_message("assistant", avatar="⚛️"):
-        if is_image_request:
+        if is_excel_request:
+            with st.spinner("📊 Creating your Excel file..."):
+                try:
+                    if "blank" in prompt.lower():
+                        rows = []
+                    else:
+                        csv_text = gemini_text(
+                            "Create spreadsheet data for this request: " + prompt +
+                            "\nOutput ONLY CSV data (header row first, then data rows). "
+                            "No explanation, no code fences."
+                        )
+                        csv_text = csv_text.strip().strip("`")
+                        if csv_text.lower().startswith("csv"):
+                            csv_text = csv_text[3:].strip()
+                        rows = [r for r in csv.reader(io.StringIO(csv_text)) if any(c.strip() for c in r)]
+                    wb = openpyxl.Workbook()
+                    ws = wb.active
+                    ws.title = "Sheet1"
+                    for r in rows:
+                        ws.append(r)
+                    for col in ws.columns:
+                        ws.column_dimensions[col[0].column_letter].width = 22
+                    buf = io.BytesIO()
+                    wb.save(buf)
+                    file_bytes = buf.getvalue()
+                    reply_text = "Your Excel file is ready. Tap Download to save it, then open it in Microsoft Excel or Google Sheets."
+                    st.markdown(reply_text)
+                    st.download_button(
+                        "⬇️ Download liba_ai_sheet.xlsx",
+                        data=file_bytes,
+                        file_name="liba_ai_sheet.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        key="dl_excel_new",
+                    )
+                    messages.append({
+                        "role": "assistant", "content": reply_text,
+                        "file_bytes": file_bytes, "file_name": "liba_ai_sheet.xlsx",
+                        "file_mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    })
+                except Exception as e:
+                    err_msg = f"⚠️ Excel creation failed: {e}"
+                    st.error(err_msg)
+                    messages.append({"role": "assistant", "content": err_msg})
+        elif is_image_request:
             with st.spinner("🎨 Creating your image..."):
                 try:
                     pollinations_key = get_secret("POLLINATIONS_API_KEY")

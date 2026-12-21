@@ -115,6 +115,9 @@ st.markdown("""
         font-size:1rem !important; padding:0.85rem 0.4rem !important; }
     [data-testid="stChatInput"] button { background:var(--liba-accent) !important;
         border-radius:999px !important; color:#131314 !important; }
+    [data-testid="stPopover"] > button, [data-testid="stBottom"] [data-testid="stPopover"] > button {
+        background:var(--liba-surface2) !important; color:var(--liba-text) !important;
+        border:1px solid rgba(255,255,255,0.09) !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button {
         width:44px !important; min-width:44px !important; height:44px !important;
         border-radius:999px !important; padding:0 !important;
@@ -472,13 +475,71 @@ if prompt:
     img_triggers = ("make image", "create image", "generate image", "draw ", "make a photo", "create a photo", "generate photo")
     is_image_request = create_img_mode or any(prompt.lower().strip().startswith(t) or t in prompt.lower() for t in img_triggers)
 
+    doc_triggers = ("word document", "docx", "word file", "pdf file", "pdf document", "make pdf", "create pdf", "generate pdf")
+    is_doc_request = any(w in prompt.lower() for w in doc_triggers)
     excel_triggers = ("excel", "xlsx", "spreadsheet", "sheet")
     is_excel_request = any(w in prompt.lower() for w in excel_triggers) and any(
         w in prompt.lower() for w in ("make", "create", "generate", "blank", "prepare", "give")
     )
 
     with st.chat_message("assistant", avatar="⚛️"):
-        if is_excel_request:
+        if is_doc_request:
+            want_pdf = "pdf" in prompt.lower()
+            with st.spinner("📄 Creating your PDF file..." if want_pdf else "📄 Creating your Word document..."):
+                try:
+                    content = gemini_text(
+                        "Write the full document content for this request: " + prompt +
+                        "\nFirst line must be the document title. Then blank line, then body paragraphs. "
+                        "Plain text only, no markdown symbols, no code fences."
+                    )
+                    lines = [ln.rstrip() for ln in content.splitlines()]
+                    title = lines[0].strip() if lines else "LIBA AI Document"
+                    body_lines = lines[1:]
+                    if want_pdf:
+                        from fpdf import FPDF
+                        pdf = FPDF()
+                        pdf.set_auto_page_break(auto=True, margin=15)
+                        pdf.add_page()
+                        pdf.set_font("helvetica", "B", 16)
+                        pdf.multi_cell(0, 9, title.encode("latin-1", "replace").decode("latin-1"))
+                        pdf.ln(4)
+                        pdf.set_font("helvetica", size=12)
+                        for ln in body_lines:
+                            safe = ln.encode("latin-1", "replace").decode("latin-1")
+                            if safe.strip():
+                                pdf.multi_cell(0, 8, safe)
+                            else:
+                                pdf.ln(4)
+                        file_bytes = bytes(pdf.output())
+                        file_name, file_mime = "liba_ai_document.pdf", "application/pdf"
+                        reply_text = "Your PDF file is ready. Tap Download to save it."
+                    else:
+                        document = docx.Document()
+                        document.add_heading(title, level=1)
+                        for ln in body_lines:
+                            if ln.strip():
+                                document.add_paragraph(ln.strip())
+                        buf = io.BytesIO()
+                        document.save(buf)
+                        file_bytes = buf.getvalue()
+                        file_name = "liba_ai_document.docx"
+                        file_mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                        reply_text = "Your Word document is ready. Tap Download to save it, then open it in Microsoft Word or Google Docs."
+                    st.markdown(reply_text)
+                    st.download_button(
+                        f"⬇️ Download {file_name}",
+                        data=file_bytes, file_name=file_name, mime=file_mime,
+                        key="dl_doc_new",
+                    )
+                    messages.append({
+                        "role": "assistant", "content": reply_text,
+                        "file_bytes": file_bytes, "file_name": file_name, "file_mime": file_mime,
+                    })
+                except Exception as e:
+                    err_msg = f"⚠️ Document creation failed: {e}"
+                    st.error(err_msg)
+                    messages.append({"role": "assistant", "content": err_msg})
+        elif is_excel_request:
             with st.spinner("📊 Creating your Excel file..."):
                 try:
                     if "blank" in prompt.lower():

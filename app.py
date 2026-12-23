@@ -42,8 +42,10 @@ def _gemini_config(system_instruction=None, use_search=False,
     config_kwargs = {}
     if system_instruction:
         config_kwargs["system_instruction"] = system_instruction
-    if use_search:
-        config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
+    # NOTE: do NOT attach the google_search grounding tool here. On the
+    # Gemini free tier with 3.x models, grounding quota is 0, so every
+    # search question fails with 429 RESOURCE_EXHAUSTED. Web results are
+    # fetched free via ddgs instead (see web_search_context).
     if temperature is not None:
         config_kwargs["temperature"] = temperature
     if max_output_tokens is not None:
@@ -141,6 +143,22 @@ def fallback_chat(history_messages, system_instruction=""):
                 return text
         except Exception:
             continue
+    # Last resort, no key needed: Pollinations Classic text API
+    # (anonymous, rate-limited per IP). Only used when Gemini and any
+    # keyed fallback have already failed.
+    try:
+        resp = requests.post(
+            "https://text.pollinations.ai/openai",
+            headers={"Content-Type": "application/json"},
+            json={"model": "openai-fast", "messages": chat_messages[-6:]},
+            timeout=60,
+        )
+        resp.raise_for_status()
+        text = resp.json()["choices"][0]["message"]["content"].strip()
+        if text:
+            return text
+    except Exception:
+        pass
     return None
 
 
@@ -157,6 +175,35 @@ def needs_web_search(prompt):
     stay fast and do not burn the free quota on a second call."""
     lowered = prompt.lower()
     return any(hint in lowered for hint in _SEARCH_HINTS)
+
+
+def web_search_context(prompt):
+    """Free web search snippets via ddgs (no API key), given to Gemini as
+    context with source links to cite. Returns '' if search fails."""
+    try:
+        from ddgs import DDGS
+        results = None
+        for backend in ("bing", "duckduckgo", "brave"):
+            try:
+                results = DDGS().text(prompt, max_results=5, backend=backend)
+                if results:
+                    break
+            except Exception:
+                continue
+        lines = []
+        for r in results or []:
+            title = (r.get("title") or "").strip()
+            body = (r.get("body") or "").strip()
+            href = (r.get("href") or r.get("url") or "").strip()
+            if title or body:
+                link = f" ({href})" if href.startswith("http") else ""
+                lines.append(f"- {title}: {body}{link}")
+        if lines:
+            return ("\n\nLatest web search results:\n" + "\n".join(lines) +
+                    "\nAnswer using these results and cite source links naturally.")
+    except Exception:
+        pass
+    return ""
 
 
 _TAMIL_FONT_URL = ("https://github.com/google/fonts/raw/main/ofl/notosanstamil/"
@@ -817,13 +864,22 @@ if prompt:
 
             api_context = fetch_free_api_context(free_api_preset)
 
-            # Search in the same single call, only when fresh facts are needed
-            search_now = bool(
-                use_web_search and uploaded_doc is None and uploaded_img is None
-                and not urls_found and needs_web_search(prompt)
-            )
-            if search_now:
+            # Weather questions get live Open-Meteo data automatically
+            lowered_prompt = prompt.lower()
+            is_weather = any(w in lowered_prompt for w in
+                             ("weather", "mazhai", "vanilai", "வானிலை", "மழை"))
+            if is_weather and "Live Weather" not in api_context:
+                api_context += fetch_free_api_context("Live Weather (Kuwait - Open-Meteo)")
+
+            # Free web search (ddgs) only when fresh facts are needed.
+            # Weather already has live data above, so skip search for it.
+            search_context = ""
+            if (use_web_search and not is_weather and uploaded_doc is None
+                    and uploaded_img is None and not urls_found
+                    and needs_web_search(prompt)):
                 st.caption("🌐 Searching live web...")
+                with st.spinner("🌐 Searching live web..."):
+                    search_context = web_search_context(prompt)
 
             canva_instruction = "\nFormat the response as structured Canva presentation/poster slide blocks (Slide Title, Headline, Visual Suggestion, Body Copy) ready to copy into Canva." if canva_mode else ""
 
@@ -836,7 +892,7 @@ if prompt:
                 + file_context
                 + url_context
                 + api_context
-                + ("\nUse web search for the latest facts and cite source links naturally when helpful." if search_now else "")
+                + search_context
             )
 
             reply = None
@@ -896,7 +952,6 @@ if prompt:
                             for chunk in gemini_stream(
                                 history,
                                 system_instruction=system_prompt,
-                                use_search=search_now,
                                 temperature=mode_temperature,
                                 max_output_tokens=mode_max_tokens,
                             ):

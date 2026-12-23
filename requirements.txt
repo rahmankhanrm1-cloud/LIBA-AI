@@ -7,3 +7,4 @@ fpdf2
 requests
 beautifulsoup4
 uharfbuzz
+ddgs

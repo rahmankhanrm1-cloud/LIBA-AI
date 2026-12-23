@@ -37,19 +37,175 @@ gemini_key = get_secret("GEMINI_API_KEY") or get_secret("GOOGLE_API_KEY")
 gemini_model = get_secret("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 gemini_client = genai.Client(api_key=gemini_key) if gemini_key else None
 
-def gemini_text(contents, system_instruction=None, use_search=False):
-    """Single Gemini call. Later providers (Groq/OpenRouter) can be added
-    here as fallbacks when Gemini hits its free-tier limit."""
+def _gemini_config(system_instruction=None, use_search=False,
+                   temperature=None, max_output_tokens=None):
     config_kwargs = {}
     if system_instruction:
         config_kwargs["system_instruction"] = system_instruction
     if use_search:
         config_kwargs["tools"] = [types.Tool(google_search=types.GoogleSearch())]
-    config = types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
-    resp = gemini_client.models.generate_content(
+    if temperature is not None:
+        config_kwargs["temperature"] = temperature
+    if max_output_tokens is not None:
+        config_kwargs["max_output_tokens"] = max_output_tokens
+    return types.GenerateContentConfig(**config_kwargs) if config_kwargs else None
+
+
+def _is_retryable(error):
+    text = str(error).lower()
+    return any(code in text for code in ("429", "500", "502", "503", "504",
+                                         "resource_exhausted", "unavailable",
+                                         "overloaded", "timeout"))
+
+
+def friendly_error(error):
+    """Short, human error instead of a raw API traceback."""
+    text = str(error).lower()
+    if "429" in text or "resource_exhausted" in text or "quota" in text:
+        return ("⚠️ Free limit ippo mudinjudhu. Konja neram kalichu marupadiyum "
+                "try pannunga. (Free limit reached — please try again in a little while.)")
+    if "api key" in text or "api_key" in text or "401" in text or "403" in text:
+        return ("⚠️ API key problem. Streamlit Secrets-il GEMINI_API_KEY correct-a "
+                "irukka nu check pannunga.")
+    return ("⚠️ Ippo reply panna mudiyala. Marupadiyum try pannunga. "
+            "(Something went wrong — please try again.)")
+
+
+def gemini_text(contents, system_instruction=None, use_search=False,
+                temperature=None, max_output_tokens=None):
+    """Single Gemini call with one automatic retry on temporary errors."""
+    config = _gemini_config(system_instruction, use_search,
+                            temperature, max_output_tokens)
+    last_error = None
+    for attempt in range(2):
+        try:
+            resp = gemini_client.models.generate_content(
+                model=gemini_model, contents=contents, config=config
+            )
+            return (resp.text or "").strip()
+        except Exception as e:
+            last_error = e
+            if attempt == 0 and _is_retryable(e):
+                time.sleep(2)
+                continue
+            raise
+    raise last_error
+
+
+def gemini_stream(contents, system_instruction=None, use_search=False,
+                  temperature=None, max_output_tokens=None):
+    """Yield reply text chunk by chunk, ChatGPT-style."""
+    config = _gemini_config(system_instruction, use_search,
+                            temperature, max_output_tokens)
+    stream = gemini_client.models.generate_content_stream(
         model=gemini_model, contents=contents, config=config
     )
-    return (resp.text or "").strip()
+    for chunk in stream:
+        text = getattr(chunk, "text", None)
+        if text:
+            yield text
+
+
+def fallback_chat(history_messages, system_instruction=""):
+    """Text-only fallback via Groq, then OpenRouter, when their free keys
+    are present in Streamlit Secrets (GROQ_API_KEY / OPENROUTER_API_KEY).
+    Returns the reply text, or None when no fallback key is set / all fail.
+    Keys live only in Streamlit Secrets — never in GitHub or the APK."""
+    providers = [
+        ("https://api.groq.com/openai/v1/chat/completions",
+         get_secret("GROQ_API_KEY"),
+         get_secret("GROQ_MODEL") or "llama-3.3-70b-versatile"),
+        ("https://openrouter.ai/api/v1/chat/completions",
+         get_secret("OPENROUTER_API_KEY"),
+         get_secret("OPENROUTER_MODEL") or "openrouter/free"),
+    ]
+    chat_messages = []
+    if system_instruction:
+        chat_messages.append({"role": "system", "content": system_instruction})
+    for m in history_messages:
+        chat_messages.append({"role": m["role"], "content": m["content"]})
+    for url, key, model in providers:
+        if not key:
+            continue
+        try:
+            resp = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {key}",
+                         "Content-Type": "application/json"},
+                json={"model": model, "messages": chat_messages},
+                timeout=60,
+            )
+            resp.raise_for_status()
+            text = resp.json()["choices"][0]["message"]["content"].strip()
+            if text:
+                return text
+        except Exception:
+            continue
+    return None
+
+
+_SEARCH_HINTS = (
+    "today", "latest", "news", "current", "now", "price", "rate", "weather",
+    "score", "live", "recent", "2025", "2026", "2027", "search", "google",
+    "innaiku", "innaikki", "ippo", "vilai", "seidhi", "seythi", "mazhai",
+    "இன்று", "இப்போது", "செய்தி", "விலை", "வானிலை",
+)
+
+
+def needs_web_search(prompt):
+    """Search only when the question needs fresh facts, so ordinary chats
+    stay fast and do not burn the free quota on a second call."""
+    lowered = prompt.lower()
+    return any(hint in lowered for hint in _SEARCH_HINTS)
+
+
+_TAMIL_FONT_URL = ("https://github.com/google/fonts/raw/main/ofl/notosanstamil/"
+                   "NotoSansTamil%5Bwdth%2Cwght%5D.ttf")
+
+
+def make_pdf_bytes(title, body_lines):
+    """PDF with a real Tamil font (Noto Sans Tamil, SIL OFL) so Tamil text
+    renders properly instead of '?' marks. Falls back to Helvetica for
+    English-only text if the font cannot be downloaded."""
+    from fpdf import FPDF
+    pdf = FPDF()
+    pdf.set_auto_page_break(auto=True, margin=15)
+    pdf.add_page()
+    font_family = "helvetica"
+    try:
+        import tempfile
+        font_dir = os.path.join(tempfile.gettempdir(), "liba-fonts")
+        os.makedirs(font_dir, exist_ok=True)
+        font_path = os.path.join(font_dir, "NotoSansTamil.ttf")
+        if not os.path.exists(font_path) or os.path.getsize(font_path) < 10000:
+            resp = requests.get(_TAMIL_FONT_URL, timeout=30)
+            resp.raise_for_status()
+            with open(font_path, "wb") as fh:
+                fh.write(resp.content)
+        pdf.add_font("nototamil", "", font_path)
+        try:
+            pdf.set_text_shaping(True)
+        except Exception:
+            pass
+        font_family = "nototamil"
+    except Exception:
+        font_family = "helvetica"
+
+    def safe(text):
+        if font_family == "helvetica":
+            return text.encode("latin-1", "replace").decode("latin-1")
+        return text
+
+    pdf.set_font(font_family, size=16)
+    pdf.multi_cell(0, 9, safe(title), new_x="LMARGIN", new_y="NEXT")
+    pdf.ln(4)
+    pdf.set_font(font_family, size=12)
+    for ln in body_lines:
+        if ln.strip():
+            pdf.multi_cell(0, 8, safe(ln), new_x="LMARGIN", new_y="NEXT")
+        else:
+            pdf.ln(4)
+    return bytes(pdf.output())
 
 # Gemini / ChatGPT-style UI (mobile-first)
 st.markdown("""
@@ -249,12 +405,6 @@ def fetch_free_api_context(preset):
 with st.sidebar:
     st.markdown("<div class='liba-side-head'>LIBA AI<span class='liba-star'>✳</span></div>", unsafe_allow_html=True)
     search_q = st.text_input("Search chats", placeholder="🔍  Search chats...", label_visibility="collapsed", key="chat_search")
-    if st.button("💬   Chats", use_container_width=True, key="nav_chats"):
-        pass
-    if st.button("🗂️   Projects", use_container_width=True, key="nav_projects"):
-        st.toast("Projects coming soon")
-    if st.button("✨   Artifacts", use_container_width=True, key="nav_artifacts"):
-        st.toast("Artifacts coming soon")
     if st.button("➕   New Chat", use_container_width=True, type="primary"):
         new_id = str(uuid.uuid4())[:8]
         st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
@@ -276,6 +426,14 @@ with st.sidebar:
         if st.button(f"☰   {chat_title[:30]}", key=f"chat_{cid}", use_container_width=True):
             st.session_state.current_chat_id = cid
             st.rerun()
+    if st.button("🗑️   Delete this chat", use_container_width=True, key="delete_chat"):
+        del st.session_state.chats[st.session_state.current_chat_id]
+        if not st.session_state.chats:
+            new_id = str(uuid.uuid4())[:8]
+            st.session_state.chats = {new_id: {"title": "New Conversation", "messages": []}}
+        st.session_state.current_chat_id = list(st.session_state.chats.keys())[-1]
+        st.session_state.last_audio_id = None
+        st.rerun()
     st.markdown(
         "<div class='liba-profile'><div class='liba-avatar'>R</div>"
         "<div><div style='font-weight:600;'>Rahman</div>"
@@ -284,11 +442,12 @@ with st.sidebar:
     )
 
 # ================= TOP MODEL / THINKING SELECTOR =================
+# mode -> (instruction, temperature, max output tokens)
 ROUTING_MODES = {
-    "Auto": (gemini_model, ""),
-    "Fast": (gemini_model, "Be concise, fast, and direct."),
-    "Thinking": (gemini_model, "Think step-by-step carefully and provide deep, structured reasoning."),
-    "Vision": (gemini_model, "Excel in visual details and natural Tamil, Tanglish, and English responses."),
+    "Auto": ("", 0.7, 2048),
+    "Fast": ("Be concise, fast, and direct. Short answer first.", 0.3, 800),
+    "Thinking": ("Think step-by-step carefully and provide deep, structured reasoning.", 0.6, 4096),
+    "Vision": ("Excel in visual details and natural Tamil, Tanglish, and English responses.", 0.4, 2048),
 }
 
 st.markdown(
@@ -297,7 +456,7 @@ st.markdown(
     unsafe_allow_html=True,
 )
 selected_mode = st.session_state.get("mode_select", "Auto")
-model_choice, mode_instruction = ROUTING_MODES[selected_mode]
+mode_instruction, mode_temperature, mode_max_tokens = ROUTING_MODES[selected_mode]
 # Active Chat Reference
 current_chat = st.session_state.chats[st.session_state.current_chat_id]
 messages = current_chat["messages"]
@@ -363,6 +522,14 @@ for idx, msg in enumerate(messages):
                         key=f"dl_html_{idx}"
                     )
 
+            # Regenerate the last reply, ChatGPT-style
+            if idx == len(messages) - 1 and idx > 0 and messages[idx - 1]["role"] == "user":
+                if st.button("🔄 Regenerate", key=f"regen_{idx}"):
+                    last_question = messages[idx - 1]["content"]
+                    del messages[idx - 1:]
+                    st.session_state.pending_prompt = last_question
+                    st.rerun()
+
             # Compact Connector Action Row
             gmail_body = urllib.parse.quote(msg["content"][:1500])
             c1, c2, c3 = st.columns(3)
@@ -399,7 +566,8 @@ with bottom_container:
             with col_t1:
                 create_img_mode = st.toggle("🎨 Create Image", value=False)
             with col_t2:
-                use_web_search = st.toggle("🌐 Web Search", value=True)
+                use_web_search = st.toggle("🌐 Web Search (Auto)", value=True,
+                                           help="ON: LIBA searches only when your question needs fresh facts (news, today, price...). OFF: never search.")
 
             st.markdown("---")
             st.markdown("**🔌 App Connectors & Free APIs**")
@@ -496,21 +664,7 @@ if prompt:
                     title = lines[0].strip() if lines else "LIBA AI Document"
                     body_lines = lines[1:]
                     if want_pdf:
-                        from fpdf import FPDF
-                        pdf = FPDF()
-                        pdf.set_auto_page_break(auto=True, margin=15)
-                        pdf.add_page()
-                        pdf.set_font("helvetica", "B", 16)
-                        pdf.multi_cell(0, 9, title.encode("latin-1", "replace").decode("latin-1"))
-                        pdf.ln(4)
-                        pdf.set_font("helvetica", size=12)
-                        for ln in body_lines:
-                            safe = ln.encode("latin-1", "replace").decode("latin-1")
-                            if safe.strip():
-                                pdf.multi_cell(0, 8, safe)
-                            else:
-                                pdf.ln(4)
-                        file_bytes = bytes(pdf.output())
+                        file_bytes = make_pdf_bytes(title, body_lines)
                         file_name, file_mime = "liba_ai_document.pdf", "application/pdf"
                         reply_text = "Your PDF file is ready. Tap Download to save it."
                     else:
@@ -536,7 +690,7 @@ if prompt:
                         "file_bytes": file_bytes, "file_name": file_name, "file_mime": file_mime,
                     })
                 except Exception as e:
-                    err_msg = f"⚠️ Document creation failed: {e}"
+                    err_msg = friendly_error(e)
                     st.error(err_msg)
                     messages.append({"role": "assistant", "content": err_msg})
         elif is_excel_request:
@@ -579,7 +733,7 @@ if prompt:
                         "file_mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                     })
                 except Exception as e:
-                    err_msg = f"⚠️ Excel creation failed: {e}"
+                    err_msg = friendly_error(e)
                     st.error(err_msg)
                     messages.append({"role": "assistant", "content": err_msg})
         elif is_image_request:
@@ -645,7 +799,7 @@ if prompt:
                     messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})
                     st.rerun()
                 except Exception as e:
-                    err_msg = f"⚠️ Image generation failed: {e}"
+                    err_msg = friendly_error(e)
                     st.error(err_msg)
                     messages.append({"role": "assistant", "content": err_msg})
         else:
@@ -663,17 +817,13 @@ if prompt:
 
             api_context = fetch_free_api_context(free_api_preset)
 
-            web_context = ""
-            if use_web_search and gemini_client and uploaded_doc is None and uploaded_img is None and not urls_found:
-                with st.spinner("🌐 Searching live web..."):
-                    try:
-                        search_text = gemini_text(
-                            f"Search the web and summarise the latest relevant facts with source links for: {prompt}",
-                            use_search=True,
-                        )
-                        web_context = f"\n\nLatest Web Search Results:\n{search_text}\nCite source links naturally when helpful."
-                    except Exception:
-                        web_context = ""
+            # Search in the same single call, only when fresh facts are needed
+            search_now = bool(
+                use_web_search and uploaded_doc is None and uploaded_img is None
+                and not urls_found and needs_web_search(prompt)
+            )
+            if search_now:
+                st.caption("🌐 Searching live web...")
 
             canva_instruction = "\nFormat the response as structured Canva presentation/poster slide blocks (Slide Title, Headline, Visual Suggestion, Body Copy) ready to copy into Canva." if canva_mode else ""
 
@@ -686,11 +836,12 @@ if prompt:
                 + file_context
                 + url_context
                 + api_context
-                + web_context
+                + ("\nUse web search for the latest facts and cite source links naturally when helpful." if search_now else "")
             )
 
-            with st.spinner("⚡ LIBA AI is thinking..."):
-                try:
+            reply = None
+            try:
+                if True:
                     pollinations_key = get_secret("POLLINATIONS_API_KEY")
                     if uploaded_img is not None and pollinations_key:
                         # True photo edit: FLUX.1 Kontext keeps the same person/face
@@ -719,13 +870,17 @@ if prompt:
                         st.rerun()
                     elif uploaded_img is not None:
                         mime_type = uploaded_img.type or "image/jpeg"
-                        reply = gemini_text(
-                            [
-                                types.Part.from_bytes(data=uploaded_img.getvalue(), mime_type=mime_type),
-                                prompt,
-                            ],
-                            system_instruction=system_prompt,
-                        )
+                        with st.spinner("⚡ LIBA AI is thinking..."):
+                            reply = gemini_text(
+                                [
+                                    types.Part.from_bytes(data=uploaded_img.getvalue(), mime_type=mime_type),
+                                    prompt,
+                                ],
+                                system_instruction=system_prompt,
+                                temperature=mode_temperature,
+                                max_output_tokens=mode_max_tokens,
+                            )
+                        st.markdown(reply)
                     else:
                         history = [
                             types.Content(
@@ -734,9 +889,33 @@ if prompt:
                             )
                             for m in messages
                         ]
-                        reply = gemini_text(history, system_instruction=system_prompt)
-                except Exception as e:
-                    reply = f"⚠️ API Error: {e}"
+                        # Stream the reply word by word, ChatGPT-style
+                        placeholder = st.empty()
+                        reply = ""
+                        try:
+                            for chunk in gemini_stream(
+                                history,
+                                system_instruction=system_prompt,
+                                use_search=search_now,
+                                temperature=mode_temperature,
+                                max_output_tokens=mode_max_tokens,
+                            ):
+                                reply += chunk
+                                placeholder.markdown(reply + " ▌")
+                        except Exception:
+                            if not reply:
+                                raise
+                            reply += ("\n\n⚠️ Reply naduvula stop aayiduchu. "
+                                      "Regenerate press pannunga.")
+                        if not reply.strip():
+                            raise RuntimeError("Empty reply from model")
+                        placeholder.markdown(reply)
+            except Exception as e:
+                # Gemini failed: try Groq / OpenRouter free fallback (text only)
+                reply = fallback_chat(messages, system_prompt) if uploaded_img is None else None
+                if not reply:
+                    reply = friendly_error(e)
+                st.markdown(reply)
 
-                messages.append({"role": "assistant", "content": reply})
-                st.rerun()
+            messages.append({"role": "assistant", "content": reply})
+            st.rerun()

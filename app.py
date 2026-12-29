@@ -349,7 +349,7 @@ st.markdown("""
     div[data-testid="stPopoverBody"] .stButton > button:hover { background:#1d1d1d !important; }
     div[data-testid="stSegmentedControl"] { display:flex !important; justify-content:center !important; margin:0 auto 2px auto !important; }
     div[data-testid="stSegmentedControl"] > div { width:auto !important; background:#262523 !important; border-radius:999px !important; padding:3px !important; }
-    [data-testid="stBottom"] [data-testid="stPopover"] { position:fixed !important; left:max(18px,calc(50vw - 392px)) !important; bottom:64px !important; z-index:1000002 !important; width:38px !important; }
+    [data-testid="stBottom"] [data-testid="stPopover"] { position:fixed !important; left:max(18px,calc(50vw - 392px)) !important; bottom:96px !important; z-index:1000002 !important; width:38px !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button { width:38px !important; min-width:38px !important; height:38px !important; background:transparent !important; border:none !important; font-size:1.3rem !important; }
     [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);

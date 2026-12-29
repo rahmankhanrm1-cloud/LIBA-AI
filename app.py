@@ -799,6 +799,9 @@ if prompt:
                 try:
                     pollinations_key = get_secret("POLLINATIONS_API_KEY")
                     nvidia_key = get_secret("NVIDIA_API_KEY")
+                    if uploaded_img is not None:
+                        st.session_state.nvidia_debug = (
+                            "NVIDIA key irukku" if nvidia_key else "NVIDIA key Secrets-la illa")
                     if uploaded_img is not None and nvidia_key:
                         # NVIDIA FLUX.1 Kontext: true edit, keeps same face
                         mime_type = uploaded_img.type or "image/jpeg"
@@ -902,7 +905,7 @@ if prompt:
                     if not gen_bytes:
                         raise last_err or RuntimeError("Image service unavailable")
 
-                    reply_text = f"✨ Generated image for: *{final_img_prompt}*"
+                    reply_text = f"✨ Generated image for: *{final_img_prompt}*\n\n({st.session_state.get('nvidia_debug','')})"
                     st.markdown(reply_text)
                     st.image(gen_bytes, use_container_width=True)
                     messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})

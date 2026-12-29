@@ -352,6 +352,8 @@ st.markdown("""
     [data-testid="stBottom"] [data-testid="stPopover"] { position:fixed !important; left:max(18px,calc(50vw - 392px)) !important; bottom:96px !important; z-index:1000002 !important; width:38px !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button { width:38px !important; min-width:38px !important; height:38px !important; background:transparent !important; border:none !important; font-size:1.3rem !important; }
     [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
+    [data-testid="stBottom"] [data-testid="stPopover"] > button svg { display:none !important; }
+    [data-testid="stBottom"] [data-testid="stPopover"] > button::before { content:"+"; font-size:1.5rem; line-height:1; color:#f0eee6; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {

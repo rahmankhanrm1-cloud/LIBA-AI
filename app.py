@@ -347,6 +347,11 @@ st.markdown("""
     div[data-testid="stPopoverBody"] { background:#101010 !important; border-radius:28px !important; border:1px solid rgba(255,255,255,0.08) !important; min-width:min(92vw,430px) !important; }
     div[data-testid="stPopoverBody"] .stButton > button { background:transparent !important; border:none !important; border-radius:16px !important; min-height:52px !important; font-size:1rem !important; }
     div[data-testid="stPopoverBody"] .stButton > button:hover { background:#1d1d1d !important; }
+    div[data-testid="stSegmentedControl"] { display:flex !important; justify-content:center !important; margin:0 auto 2px auto !important; }
+    div[data-testid="stSegmentedControl"] > div { width:auto !important; background:#262523 !important; border-radius:999px !important; padding:3px !important; }
+    [data-testid="stBottom"] [data-testid="stPopover"] { position:absolute !important; left:14px !important; bottom:52px !important; z-index:1000 !important; }
+    [data-testid="stBottom"] [data-testid="stPopover"] > button { width:38px !important; min-width:38px !important; height:38px !important; background:transparent !important; border:none !important; font-size:1.3rem !important; }
+    [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -618,19 +623,11 @@ for idx, msg in enumerate(messages):
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
 bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
-    # Chat / Task selector, Gemini-style
-    if "liba_task_mode" not in st.session_state:
-        st.session_state.liba_task_mode = "Chat"
-    _tc1, _tc2, _tc3 = st.columns([1.2, 1, 1])
-    with _tc2:
-        if st.button("Chat", key="mode_chat", use_container_width=True,
-                     type="primary" if st.session_state.liba_task_mode == "Chat" else "secondary"):
-            st.session_state.liba_task_mode = "Chat"; st.rerun()
-    with _tc3:
-        if st.button("Task", key="mode_task", use_container_width=True,
-                     type="primary" if st.session_state.liba_task_mode == "Task" else "secondary"):
-            st.session_state.liba_task_mode = "Task"; st.rerun()
-    ctrl_l, ctrl_mid, ctrl_r = st.columns([1, 4, 2], vertical_alignment="center")
+    # Chat / Task selector, Gemini-style small pills
+    _sel = st.segmented_control("Mode", ["Chat", "Task"], default="Chat",
+                                label_visibility="collapsed", key="liba_chat_task")
+    st.session_state.liba_task_mode = _sel or "Chat"
+    ctrl_l, ctrl_r = st.columns([1, 1], vertical_alignment="center")
     with ctrl_l:
         with st.popover("＋"):
             st.markdown("<div class='liba-plus-row'>"

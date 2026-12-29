@@ -831,7 +831,7 @@ if prompt:
                             messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})
                             st.rerun()
                         except Exception as e:
-                            st.caption(f"NVIDIA photo edit failed, backup use panren: {e}")
+                            st.session_state.nvidia_debug = f"NVIDIA edit failed: {e}"
                     if uploaded_img is not None and pollinations_key:
                         # True photo edit: FLUX.1 Kontext keeps the same person/face
                         mime_type = uploaded_img.type or "image/jpeg"

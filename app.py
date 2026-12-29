@@ -354,6 +354,12 @@ st.markdown("""
     [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button svg { display:none !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button::before { content:"+"; font-size:1.5rem; line-height:1; color:#f0eee6; }
+    div[data-testid="stPopoverBody"] { background:#0d0d0d !important; padding:18px 14px !important; }
+    .liba-plus-card { background:#1c1c1c !important; border-radius:34px !important; padding:22px 4px 16px 4px !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { background:#1c1c1c !important; border:1px dashed rgba(255,255,255,0.18) !important; border-radius:20px !important; padding:8px !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label { color:#f0eee6 !important; font-size:0.95rem !important; }
+    div[data-testid="stPopoverBody"] .stButton > button { text-align:left !important; justify-content:flex-start !important; padding:10px 12px !important; }
+    div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.02rem !important; line-height:1.35 !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -632,7 +638,7 @@ with bottom_container:
     ctrl_l, ctrl_r = st.columns([1, 1], vertical_alignment="center")
     with ctrl_l:
         with st.popover("＋"):
-            st.markdown("<div class='liba-plus-row'>"
+            st.markdown("<div style='text-align:center;font-size:1.25rem;font-weight:700;margin:4px 0 14px 0'>Add to chat</div><div class='liba-plus-row'>"
                         "<div class='liba-plus-card'><span class='ic'>🖼️</span>Photos</div>"
                         "<div class='liba-plus-card'><span class='ic'>📷</span>Camera</div>"
                         "<div class='liba-plus-card'><span class='ic'>😊</span>Avatar</div>"
@@ -642,17 +648,24 @@ with bottom_container:
             uploaded_doc = st.file_uploader("📁 Files (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
             audio_value = st.audio_input("🎙️ Voice Mic", key="plus_mic") if hasattr(st, "audio_input") else None
             _menu = [
-                ("🍌  Create images\nVisualise and edit", "Make image "),
-                ("🎬  Video\nGenerate video (coming soon)", None),
-                ("🎵  Create music\nMake audio tracks", "Write a song lyric and music idea about "),
-                ("🗂️  Canvas\nCode, write or make slides", "Create a document / slides about "),
-                ("🔎  Deep Research\nGet detailed reports", "Do deep research with sources about "),
-                ("📖  Guided Learning\nGet step-by-step help", "Teach me step by step: "),
+                ("📎  Add local files", None),
+                ("📚  Library", "Show my saved chats and files"),
+                ("🗂️  Recent tasks", "Show recent tasks"),
+                ("🧩  Skills", "What skills can you do?"),
+                ("🖼️  Create image", "Make image "),
+                ("🎬  Create video  New", None),
+                ("✨  Edit image", "Edit this image: "),
+                ("🎵  Generate audio", "Write a song lyric and music idea about "),
+                ("🎮  Create games  New", "Create a simple game about "),
+                ("📊  Create slides", "Create slides about "),
+                ("🌐  Build website", "Build a website for "),
+                ("🔎  Deep Research", "Do deep research with sources about "),
+                ("📖  Guided Learning", "Teach me step by step: "),
             ]
             for _mi, (_label, _prefix) in enumerate(_menu):
                 if st.button(_label, key=f"plus_menu_{_mi}", use_container_width=True):
                     if _prefix is None:
-                        st.toast("Video coming soon")
+                        st.toast("Coming soon / use Files above")
                     else:
                         st.session_state.pending_prompt = _prefix
                         st.rerun()

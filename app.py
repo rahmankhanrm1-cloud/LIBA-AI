@@ -341,6 +341,12 @@ st.markdown("""
     .attach-badge { display:inline-block; padding:3px 11px; border-radius:999px;
         background:rgba(217,119,87,0.16); border:1px solid rgba(217,119,87,0.4);
         color:#eda88c; font-size:0.75rem; margin:0 6px 5px 0; }
+    .liba-plus-row { display:flex; gap:10px; margin:2px 0 10px 0; }
+    .liba-plus-card { flex:1; background:#171717; border-radius:28px; padding:16px 6px 12px 6px; text-align:center; color:#f0eee6; font-size:0.95rem; }
+    .liba-plus-card .ic { font-size:1.5rem; display:block; margin-bottom:6px; }
+    div[data-testid="stPopoverBody"] { background:#101010 !important; border-radius:28px !important; border:1px solid rgba(255,255,255,0.08) !important; min-width:min(92vw,430px) !important; }
+    div[data-testid="stPopoverBody"] .stButton > button { background:transparent !important; border:none !important; border-radius:16px !important; min-height:52px !important; font-size:1rem !important; }
+    div[data-testid="stPopoverBody"] .stButton > button:hover { background:#1d1d1d !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -612,45 +618,61 @@ for idx, msg in enumerate(messages):
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
 bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
+    # Chat / Task selector, Gemini-style
+    if "liba_task_mode" not in st.session_state:
+        st.session_state.liba_task_mode = "Chat"
+    _tc1, _tc2, _tc3 = st.columns([1.2, 1, 1])
+    with _tc2:
+        if st.button("Chat", key="mode_chat", use_container_width=True,
+                     type="primary" if st.session_state.liba_task_mode == "Chat" else "secondary"):
+            st.session_state.liba_task_mode = "Chat"; st.rerun()
+    with _tc3:
+        if st.button("Task", key="mode_task", use_container_width=True,
+                     type="primary" if st.session_state.liba_task_mode == "Task" else "secondary"):
+            st.session_state.liba_task_mode = "Task"; st.rerun()
     ctrl_l, ctrl_mid, ctrl_r = st.columns([1, 4, 2], vertical_alignment="center")
     with ctrl_l:
-        with st.popover("➕"):
-            st.markdown("**📎 Multimodal & Tools**")
-            uploaded_img = st.file_uploader("🖼️ Photo / Reference Image", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
-            uploaded_doc = st.file_uploader("📄 Document (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
+        with st.popover("＋"):
+            st.markdown("<div class='liba-plus-row'>"
+                        "<div class='liba-plus-card'><span class='ic'>🖼️</span>Photos</div>"
+                        "<div class='liba-plus-card'><span class='ic'>📷</span>Camera</div>"
+                        "<div class='liba-plus-card'><span class='ic'>😊</span>Avatar</div>"
+                        "<div class='liba-plus-card'><span class='ic'>📁</span>Files</div></div>",
+                        unsafe_allow_html=True)
+            uploaded_img = st.file_uploader("🖼️ Photos / Camera", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
+            uploaded_doc = st.file_uploader("📁 Files (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
             audio_value = st.audio_input("🎙️ Voice Mic", key="plus_mic") if hasattr(st, "audio_input") else None
-
+            _menu = [
+                ("🍌  Create images\nVisualise and edit", "Make image "),
+                ("🎬  Video\nGenerate video (coming soon)", None),
+                ("🎵  Create music\nMake audio tracks", "Write a song lyric and music idea about "),
+                ("🗂️  Canvas\nCode, write or make slides", "Create a document / slides about "),
+                ("🔎  Deep Research\nGet detailed reports", "Do deep research with sources about "),
+                ("📖  Guided Learning\nGet step-by-step help", "Teach me step by step: "),
+            ]
+            for _label, _prefix in _menu:
+                if st.button(_label, key="plus_" + _label.split()[1], use_container_width=True):
+                    if _prefix is None:
+                        st.toast("Video coming soon")
+                    else:
+                        st.session_state.pending_prompt = _prefix
+                        st.rerun()
             col_t1, col_t2 = st.columns(2)
             with col_t1:
                 create_img_mode = st.toggle("🎨 Create Image", value=False)
             with col_t2:
                 use_web_search = st.toggle("🌐 Web Search (Auto)", value=True,
-                                           help="ON: LIBA searches only when your question needs fresh facts (news, today, price...). OFF: never search.")
-
+                                           help="ON: LIBA searches only when your question needs fresh facts.")
             st.markdown("---")
-            st.markdown("**🔌 App Connectors & Free APIs**")
             canva_mode = st.toggle("🎨 Canva Design Layout Mode", value=False)
             free_api_preset = st.selectbox(
                 "🌐 Free Live API",
                 ["None", "Live Weather (Kuwait - Open-Meteo)", "Currency Rates (Frankfurter API)", "Tech News (HackerNews API)"],
                 key="free_api_select"
             )
-            st.text_input(
-                "⚡ Webhook URL (Make / n8n / Zapier / GAS)",
-                placeholder="https://hook.make.com/...",
-                key="webhook_url"
-            )
-            g1, g2, g3 = st.columns(3)
-            with g1:
-                st.link_button("📝 Docs", "https://docs.new", use_container_width=True)
-            with g2:
-                st.link_button("📊 Sheets", "https://sheets.new", use_container_width=True)
-            with g3:
-                st.link_button("🎨 Canva", "https://www.canva.com/create/", use_container_width=True)
-
+            st.text_input("⚡ Webhook URL", placeholder="https://hook.make.com/...", key="webhook_url")
     with ctrl_r:
         st.selectbox("Mode", list(ROUTING_MODES.keys()), label_visibility="collapsed", key="mode_select")
-    # Active attachment badges (only shown when active)
     badges = []
     if uploaded_img is not None:
         badges.append(f"<span class='attach-badge'>🖼️ {uploaded_img.name}</span>")
@@ -663,7 +685,7 @@ with bottom_container:
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 
-    text_prompt = st.chat_input("Ask LIBA AI...")
+    text_prompt = st.chat_input("Ask LIBA AI..." if st.session_state.get("liba_task_mode","Chat")=="Chat" else "Give LIBA a task...")
     st.markdown("<div class='liba-disclaimer'>LIBA AI can make mistakes. Check important information.</div>", unsafe_allow_html=True)
 
 # Handle Voice Transcription

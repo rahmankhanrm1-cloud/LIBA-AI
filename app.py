@@ -811,27 +811,35 @@ if prompt:
                             "beard and sunglasses from the photo. Photorealistic, "
                             "no graphics, no cartoon."
                         )
-                        try:
-                            resp = requests.post(
-                                "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-kontext-dev",
-                                headers={"Authorization": f"Bearer {nvidia_key}",
-                                         "Accept": "application/json",
-                                         "Content-Type": "application/json"},
-                                json={"prompt": edit_prompt,
-                                      "image": f"data:{mime_type};base64,{img_b64}",
-                                      "cfg_scale": 3.5, "steps": 30},
-                                timeout=180,
-                            )
-                            resp.raise_for_status()
-                            gen_bytes = base64.b64decode(
-                                resp.json()["artifacts"][0]["base64"])
+                        gen_bytes = None
+                        for model_path in (
+                            "black-forest-labs/flux-3-image-klein",
+                            "black-forest-labs/flux.2-klein-4b",
+                            "qwen/qwen-image-edit",
+                        ):
+                            try:
+                                resp = requests.post(
+                                    f"https://ai.api.nvidia.com/v1/genai/{model_path}",
+                                    headers={"Authorization": f"Bearer {nvidia_key}",
+                                             "Accept": "application/json",
+                                             "Content-Type": "application/json"},
+                                    json={"prompt": edit_prompt,
+                                          "image": f"data:{mime_type};base64,{img_b64}",
+                                          "cfg_scale": 3.5, "steps": 30},
+                                    timeout=180,
+                                )
+                                resp.raise_for_status()
+                                gen_bytes = base64.b64decode(
+                                    resp.json()["artifacts"][0]["base64"])
+                                break
+                            except Exception as e:
+                                st.session_state.nvidia_debug = f"NVIDIA edit failed {model_path}: {e}"
+                        if gen_bytes:
                             reply_text = f"✨ Edited your photo: *{prompt}*"
                             st.markdown(reply_text)
                             st.image(gen_bytes, use_container_width=True)
                             messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})
                             st.rerun()
-                        except Exception as e:
-                            st.session_state.nvidia_debug = f"NVIDIA edit failed: {e}"
                     if uploaded_img is not None and pollinations_key:
                         # True photo edit: FLUX.1 Kontext keeps the same person/face
                         mime_type = uploaded_img.type or "image/jpeg"

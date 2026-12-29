@@ -650,8 +650,8 @@ with bottom_container:
                 ("🔎  Deep Research\nGet detailed reports", "Do deep research with sources about "),
                 ("📖  Guided Learning\nGet step-by-step help", "Teach me step by step: "),
             ]
-            for _label, _prefix in _menu:
-                if st.button(_label, key="plus_" + _label.split()[1], use_container_width=True):
+            for _mi, (_label, _prefix) in enumerate(_menu):
+                if st.button(_label, key=f"plus_menu_{_mi}", use_container_width=True):
                     if _prefix is None:
                         st.toast("Video coming soon")
                     else:

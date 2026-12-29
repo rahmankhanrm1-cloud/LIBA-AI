@@ -109,11 +109,22 @@ def gemini_stream(contents, system_instruction=None, use_search=False,
 
 
 def fallback_chat(history_messages, system_instruction=""):
-    """Text-only fallback via Groq, then OpenRouter, when their free keys
-    are present in Streamlit Secrets (GROQ_API_KEY / OPENROUTER_API_KEY).
+    """Text-only fallback via NVIDIA (Kimi, GLM, Nemotron), then Groq,
+    then OpenRouter, when their free keys are present in Streamlit Secrets
+    (NVIDIA_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY).
     Returns the reply text, or None when no fallback key is set / all fail.
     Keys live only in Streamlit Secrets — never in GitHub or the APK."""
+    nvidia_key = get_secret("NVIDIA_API_KEY")
     providers = [
+        ("https://integrate.api.nvidia.com/v1/chat/completions",
+         nvidia_key,
+         get_secret("NVIDIA_MODEL_1") or "moonshotai/kimi-k3.1-pro"),
+        ("https://integrate.api.nvidia.com/v1/chat/completions",
+         nvidia_key,
+         get_secret("NVIDIA_MODEL_2") or "z-ai/glm-5.3-flash"),
+        ("https://integrate.api.nvidia.com/v1/chat/completions",
+         nvidia_key,
+         get_secret("NVIDIA_MODEL_3") or "nvidia/nemotron-3-ultra-550b-a55b"),
         ("https://api.groq.com/openai/v1/chat/completions",
          get_secret("GROQ_API_KEY"),
          get_secret("GROQ_MODEL") or "llama-3.3-70b-versatile"),

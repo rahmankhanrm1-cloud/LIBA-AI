@@ -837,7 +837,27 @@ if prompt:
                     encoded_p = urllib.parse.quote(final_img_prompt[:500])
                     gen_bytes = None
                     last_err = None
-                    for attempt in range(3):
+                    # NVIDIA FLUX.1-dev first (same NVIDIA_API_KEY), Pollinations backup
+                    nvidia_key = get_secret("NVIDIA_API_KEY")
+                    if nvidia_key:
+                        try:
+                            resp = requests.post(
+                                "https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.1-dev",
+                                headers={"Authorization": f"Bearer {nvidia_key}",
+                                         "Accept": "application/json",
+                                         "Content-Type": "application/json"},
+                                json={"prompt": final_img_prompt[:1000],
+                                      "width": 1024, "height": 1024,
+                                      "cfg_scale": 3.5, "steps": 20},
+                                timeout=120,
+                            )
+                            resp.raise_for_status()
+                            gen_bytes = base64.b64decode(
+                                resp.json()["artifacts"][0]["base64"])
+                        except Exception as e:
+                            last_err = e
+                            gen_bytes = None
+                    for attempt in range(3 if not gen_bytes else 0):
                         seed = random.randint(1, 999999)
                         img_url = f"https://image.pollinations.ai/prompt/{encoded_p}?width=1024&height=1024&nologo=true&seed={seed}"
                         req = urllib.request.Request(img_url, headers={"User-Agent": "Mozilla/5.0"})

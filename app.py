@@ -360,6 +360,8 @@ st.markdown("""
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label { color:#f0eee6 !important; font-size:0.95rem !important; }
     div[data-testid="stPopoverBody"] .stButton > button { text-align:left !important; justify-content:flex-start !important; padding:10px 12px !important; }
     div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.02rem !important; line-height:1.35 !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] small { display:none !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { min-height:44px !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -644,9 +646,6 @@ with bottom_container:
                         "<div class='liba-plus-card'><span class='ic'>😊</span>Avatar</div>"
                         "<div class='liba-plus-card'><span class='ic'>📁</span>Files</div></div>",
                         unsafe_allow_html=True)
-            uploaded_img = st.file_uploader("🖼️ Photos / Camera", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
-            uploaded_doc = st.file_uploader("📁 Files (PDF, Excel, Word, TXT)", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
-            audio_value = st.audio_input("🎙️ Voice Mic", key="plus_mic") if hasattr(st, "audio_input") else None
             _menu = [
                 ("📎  Add local files", None),
                 ("📚  Library", "Show my saved chats and files"),
@@ -669,6 +668,10 @@ with bottom_container:
                     else:
                         st.session_state.pending_prompt = _prefix
                         st.rerun()
+            st.markdown("---")
+            uploaded_img = st.file_uploader("Photos", type=["png", "jpg", "jpeg", "webp"], key="plus_img", label_visibility="collapsed")
+            uploaded_doc = st.file_uploader("Files", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc", label_visibility="collapsed")
+            audio_value = st.audio_input("Voice", key="plus_mic", label_visibility="collapsed") if hasattr(st, "audio_input") else None
             col_t1, col_t2 = st.columns(2)
             with col_t1:
                 create_img_mode = st.toggle("🎨 Create Image", value=False)

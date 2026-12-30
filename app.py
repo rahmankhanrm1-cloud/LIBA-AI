@@ -173,6 +173,60 @@ def fallback_chat(history_messages, system_instruction=""):
     return None
 
 
+def onemin_edit_photo(uploaded_img, prompt):
+    """1min.AI FLUX Kontext Pro true photo edit (keeps same face).
+    Uploads the photo via Asset API, then IMAGE_EDITOR feature.
+    Returns image bytes or None. Key: ONEMIN_API_KEY in Streamlit Secrets."""
+    key = get_secret("ONEMIN_API_KEY")
+    if not key or uploaded_img is None:
+        return None
+    mime_type = uploaded_img.type or "image/jpeg"
+    up = requests.post(
+        "https://api.1min.ai/api/assets",
+        headers={"API-KEY": key},
+        files={"asset": (uploaded_img.name, uploaded_img.getvalue(), mime_type)},
+        timeout=120,
+    )
+    up.raise_for_status()
+    up_data = up.json()
+    image_path = ((up_data.get("asset") or {}).get("key")
+                  or (up_data.get("fileContent") or {}).get("path"))
+    if not image_path:
+        return None
+    edit_prompt = (
+        f"{prompt}. Keep the exact same person, face, identity, beard, "
+        "sunglasses and facial features from the photo. Photorealistic, "
+        "no graphics, no cartoon."
+    )
+    resp = requests.post(
+        "https://api.1min.ai/api/features",
+        headers={"API-KEY": key, "Content-Type": "application/json"},
+        json={
+            "type": "IMAGE_EDITOR",
+            "model": "black-forest-labs/flux-kontext-pro",
+            "promptObject": {
+                "imageUrl": image_path,
+                "prompt": edit_prompt,
+                "aspect_ratio": "match_input_image",
+                "format": "jpeg",
+            },
+        },
+        timeout=300,
+    )
+    resp.raise_for_status()
+    record = resp.json().get("aiRecord") or {}
+    url = record.get("temporaryUrl")
+    if not url:
+        results = ((record.get("aiRecordDetail") or {}).get("resultObject") or [])
+        if results and str(results[0]).startswith("http"):
+            url = results[0]
+    if not url:
+        return None
+    img = requests.get(url, timeout=120)
+    img.raise_for_status()
+    return img.content if img.content else None
+
+
 _SEARCH_HINTS = (
     "today", "latest", "news", "current", "now", "price", "rate", "weather",
     "score", "live", "recent", "2025", "2026", "2027", "search", "google",
@@ -735,7 +789,7 @@ if prompt:
         st.markdown(prompt)
 
     # Check if Image Generation is requested
-    img_triggers = ("make image", "create image", "generate image", "draw ", "make a photo", "create a photo", "generate photo")
+    img_triggers = ("make image", "create image", "generate image", "draw ", "make a photo", "create a photo", "generate photo", "edit photo", "edit image", "edit this photo", "remove cap", "change background")
     is_image_request = create_img_mode or any(prompt.lower().strip().startswith(t) or t in prompt.lower() for t in img_triggers)
 
     doc_triggers = ("word document", "docx", "word file", "pdf file", "pdf document", "make pdf", "create pdf", "generate pdf")
@@ -835,42 +889,11 @@ if prompt:
             with st.spinner("🎨 Creating your image..."):
                 try:
                     pollinations_key = get_secret("POLLINATIONS_API_KEY")
-                    nvidia_key = get_secret("NVIDIA_API_KEY")
                     if uploaded_img is not None:
-                        st.session_state.nvidia_debug = (
-                            "NVIDIA key irukku" if nvidia_key else "NVIDIA key Secrets-la illa")
-                    if uploaded_img is not None and nvidia_key:
-                        # NVIDIA FLUX.1 Kontext: true edit, keeps same face
-                        mime_type = uploaded_img.type or "image/jpeg"
-                        img_b64 = base64.b64encode(uploaded_img.getvalue()).decode()
-                        edit_prompt = (
-                            f"{prompt}. Keep the exact same person, face, identity, "
-                            "beard and sunglasses from the photo. Photorealistic, "
-                            "no graphics, no cartoon."
-                        )
-                        gen_bytes = None
-                        for model_path in (
-                            "black-forest-labs/flux-3-image-klein",
-                            "black-forest-labs/flux.2-klein-4b",
-                            "qwen/qwen-image-edit",
-                        ):
-                            try:
-                                resp = requests.post(
-                                    f"https://ai.api.nvidia.com/v1/genai/{model_path}",
-                                    headers={"Authorization": f"Bearer {nvidia_key}",
-                                             "Accept": "application/json",
-                                             "Content-Type": "application/json"},
-                                    json={"prompt": edit_prompt,
-                                          "image": f"data:{mime_type};base64,{img_b64}",
-                                          "cfg_scale": 3.5, "steps": 30},
-                                    timeout=180,
-                                )
-                                resp.raise_for_status()
-                                gen_bytes = base64.b64decode(
-                                    resp.json()["artifacts"][0]["base64"])
-                                break
-                            except Exception as e:
-                                st.session_state.nvidia_debug = f"NVIDIA edit failed {model_path}: {e}"
+                        try:
+                            gen_bytes = onemin_edit_photo(uploaded_img, prompt)
+                        except Exception:
+                            gen_bytes = None
                         if gen_bytes:
                             reply_text = f"✨ Edited your photo: *{prompt}*"
                             st.markdown(reply_text)
@@ -950,7 +973,7 @@ if prompt:
                     if not gen_bytes:
                         raise last_err or RuntimeError("Image service unavailable")
 
-                    reply_text = f"✨ Generated image for: *{final_img_prompt}*\n\n({st.session_state.get('nvidia_debug','')})"
+                    reply_text = f"✨ Generated image for: *{final_img_prompt}*"
                     st.markdown(reply_text)
                     st.image(gen_bytes, use_container_width=True)
                     messages.append({"role": "assistant", "content": reply_text, "image_bytes": gen_bytes})

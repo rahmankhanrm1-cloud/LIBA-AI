@@ -173,6 +173,72 @@ def fallback_chat(history_messages, system_instruction=""):
     return None
 
 
+
+def _extract_html(text):
+    """Pull a complete single-file HTML document out of a model reply."""
+    if not text:
+        return None
+    fence = re.search(r"```(?:html)?\s*(.*?)\s*```", text, re.DOTALL | re.IGNORECASE)
+    if fence:
+        text = fence.group(1)
+    start = text.lower().find("<!doctype html")
+    if start < 0:
+        start = text.lower().find("<html")
+    if start < 0:
+        return None
+    html = text[start:].strip()
+    end = html.lower().rfind("</html>")
+    if end >= 0:
+        html = html[:end + len("</html>")]
+    if "<body" not in html.lower() or len(html) < 300:
+        return None
+    return html
+
+
+def generate_webapp_html(prompt):
+    """Create a working single-file web app: Gemini first, NVIDIA/Groq/
+    OpenRouter fallback (fallback_chat) if Gemini fails or returns junk."""
+    instruction = (
+        "You are an expert front-end developer. Build exactly what the user asks "
+        "as ONE complete, self-contained HTML file. Rules: inline <style> and "
+        "<script> only; NO external CDN, fonts, images, libraries or network calls; "
+        "mobile-responsive, modern, polished design; every button/feature must "
+        "actually work with real JavaScript (no placeholders, no TODO, no dead "
+        "buttons); handle empty/invalid input gracefully; keep it focused and "
+        "complete rather than huge. Output ONLY the HTML document starting with "
+        "<!DOCTYPE html>. No explanation, no markdown fences."
+    )
+    request = "Build this web app: " + prompt
+    html = None
+    if gemini_client:
+        try:
+            html = _extract_html(gemini_text(
+                request, system_instruction=instruction,
+                temperature=0.4, max_output_tokens=8192))
+        except Exception:
+            html = None
+    if not html:
+        html = _extract_html(fallback_chat(
+            [{"role": "user", "content": request}], instruction))
+    return html
+
+
+def is_webapp_prompt(prompt):
+    """True for 'create a website / calculator / todo app ...' requests."""
+    text = " " + prompt.lower().strip() + " "
+    nouns = ("website", "web app", "webapp", "web page", "webpage",
+             "landing page", "calculator", "todo app", "to-do app",
+             "todo list app", "timer app", "stopwatch app", "quiz app",
+             "html app", "html page", "portfolio site", "game app")
+    verbs = ("create", "make", "build", "generate", "develop", "code",
+             "design", "pannu", "seiyu", "sey")
+    if any(n in text for n in nouns) and any(v in text for v in verbs):
+        return True
+    # Menu prefixes / short forms: "Build website", "Create games ..."
+    return bool(re.search(
+        r"\b(build|create|make)\s+(a\s+)?(simple\s+)?(website|web\s*app|game)\b",
+        text))
+
 def onemin_edit_photo(uploaded_img, prompt):
     """1min.AI FLUX Kontext Pro true photo edit (keeps same face).
     Uploads the photo via Asset API, then IMAGE_EDITOR feature.
@@ -640,6 +706,12 @@ for idx, msg in enumerate(messages):
                 key=f"dl_img_{idx}"
             )
 
+        if msg.get("html_code"):
+            with st.expander("🌐 Web App Preview", expanded=True):
+                st.components.v1.html(msg["html_code"], height=500, scrolling=True)
+            with st.expander("💻 View Code"):
+                st.code(msg["html_code"], language="html")
+
         if msg["role"] == "assistant":
             # Detect HTML code block for Live Web Preview
             html_match = re.search(r"```html\s*(.*?)\s*```", msg["content"], re.DOTALL | re.IGNORECASE)
@@ -799,8 +871,31 @@ if prompt:
         w in prompt.lower() for w in ("make", "create", "generate", "blank", "prepare", "give")
     )
 
+    is_webapp_request = uploaded_img is None and is_webapp_prompt(prompt)
+
     with st.chat_message("assistant", avatar="⚛️"):
-        if is_doc_request:
+        if is_webapp_request:
+            with st.spinner("🌐 Creating your web app... konjam wait pannunga"):
+                try:
+                    html_code = generate_webapp_html(prompt)
+                    if not html_code:
+                        raise RuntimeError("no html")
+                    reply_text = ("🌐 Your web app is ready! Preview keela paarunga, "
+                                  "code-um irukku. **Download index.html** tap panni save panni, "
+                                  "browser-la open panna app work aagum. "
+                                  "Change venumna sollunga, maathi tharen.")
+                    messages.append({
+                        "role": "assistant", "content": reply_text,
+                        "html_code": html_code,
+                        "file_bytes": html_code.encode("utf-8"),
+                        "file_name": "index.html", "file_mime": "text/html",
+                    })
+                    st.rerun()
+                except Exception as e:
+                    err_msg = friendly_error(e)
+                    st.error(err_msg)
+                    messages.append({"role": "assistant", "content": err_msg})
+        elif is_doc_request:
             want_pdf = "pdf" in prompt.lower()
             with st.spinner("📄 Creating your PDF file..." if want_pdf else "📄 Creating your Word document..."):
                 try:

@@ -6,6 +6,8 @@ import time
 import random
 import base64
 import uuid
+import hashlib
+import hmac
 import datetime
 import urllib.parse
 import urllib.request
@@ -1110,6 +1112,358 @@ def fetch_free_api_context(preset):
         return ""
     return ""
 
+
+# ================= CONNECTORS (Google OAuth, read-only) =================
+# Real OAuth 2.0 authorization-code flow, no fake "connected" state.
+# Works only when the owner has created a Google Cloud OAuth client
+# (Web application) and put these in Streamlit Secrets (never GitHub):
+#   GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET,
+#   GOOGLE_OAUTH_REDIRECT_URI  (exact live app URL, ends with /)
+# Tokens live in this browser session only; nothing is saved to disk,
+# so reopening/refreshing the app means connecting again. LIBA never
+# sees the Google password: login happens on Google's own page.
+# Read-only scopes only: LIBA cannot send mail or change/delete data.
+GOOGLE_CONNECTORS = {
+    "gmail": ("Gmail", "Read your recent emails and summarise them in chat",
+              "https://www.googleapis.com/auth/gmail.readonly"),
+    "calendar": ("Google Calendar", "See your upcoming events and schedule",
+                 "https://www.googleapis.com/auth/calendar.readonly"),
+    "drive": ("Google Drive", "See your recent Drive files",
+              "https://www.googleapis.com/auth/drive.readonly"),
+    "docs": ("Google Docs", "See your recent documents (via Drive read)",
+             "https://www.googleapis.com/auth/drive.readonly"),
+    "sheets": ("Google Sheets", "See your recent spreadsheets (via Drive read)",
+               "https://www.googleapis.com/auth/drive.readonly"),
+    "contacts": ("Google Contacts", "Look up your saved contacts",
+                 "https://www.googleapis.com/auth/contacts.readonly"),
+    "tasks": ("Google Tasks", "See your Google task lists",
+              "https://www.googleapis.com/auth/tasks.readonly"),
+}
+# Shown honestly as unavailable: each needs its own developer app and
+# that company's approval, which LIBA does not have yet.
+OTHER_CONNECTORS = [
+    ("Instagram", "Needs a Meta developer app and Instagram approval"),
+    ("Outlook Mail", "Needs a Microsoft developer app registration"),
+    ("Meta AI", "No public connector API for personal accounts"),
+    ("Lulu Hypermarket", "No public connector API"),
+]
+
+def _oauth_config():
+    return (get_secret("GOOGLE_OAUTH_CLIENT_ID"),
+            get_secret("GOOGLE_OAUTH_CLIENT_SECRET"),
+            get_secret("GOOGLE_OAUTH_REDIRECT_URI"))
+
+def oauth_configured():
+    return all(_oauth_config())
+
+def _signed_state(connector):
+    _cid, secret, _uri = _oauth_config()
+    payload = f"{connector}:{int(time.time())}:{uuid.uuid4().hex[:12]}"
+    sig = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+    return payload + "." + sig
+
+def _verify_state(state):
+    try:
+        payload, sig = state.rsplit(".", 1)
+        connector, ts, _nonce = payload.split(":", 2)
+        _cid, secret, _uri = _oauth_config()
+        expect = hmac.new(secret.encode(), payload.encode(), hashlib.sha256).hexdigest()[:32]
+        if not hmac.compare_digest(sig, expect):
+            return None
+        if connector not in GOOGLE_CONNECTORS or time.time() - int(ts) > 900:
+            return None
+        return connector
+    except Exception:
+        return None
+
+def google_auth_url(connector):
+    client_id, _secret, redirect_uri = _oauth_config()
+    scope = "openid email " + GOOGLE_CONNECTORS[connector][2]
+    params = {
+        "client_id": client_id,
+        "redirect_uri": redirect_uri,
+        "response_type": "code",
+        "scope": scope,
+        "access_type": "offline",
+        "prompt": "consent",
+        "include_granted_scopes": "true",
+        "state": _signed_state(connector),
+    }
+    return "https://accounts.google.com/o/oauth2/v2/auth?" + urllib.parse.urlencode(params)
+
+def _store_google_token(data):
+    old = st.session_state.get("google_token") or {}
+    scopes = set((data.get("scope") or "").split()) | set(old.get("scopes") or [])
+    st.session_state.google_token = {
+        "access_token": data.get("access_token", ""),
+        "refresh_token": data.get("refresh_token") or old.get("refresh_token", ""),
+        "expires_at": time.time() + int(data.get("expires_in") or 3600) - 60,
+        "scopes": sorted(scopes),
+        "email": old.get("email", ""),
+    }
+
+def handle_oauth_callback():
+    """Runs once when Google redirects back with ?code=...&state=..."""
+    try:
+        qp = st.query_params
+        code, state, error = qp.get("code"), qp.get("state"), qp.get("error")
+    except Exception:
+        return
+    if error:
+        st.session_state.connector_msg = f"Google connect cancel aayiduchu ({error})."
+        st.session_state.liba_view = "settings"
+        st.query_params.clear()
+        return
+    if not code or not state:
+        return
+    if st.session_state.get("_oauth_code_done") == code:
+        st.query_params.clear()
+        return
+    st.session_state._oauth_code_done = code
+    connector = _verify_state(state)
+    client_id, client_secret, redirect_uri = _oauth_config()
+    if not connector or not oauth_configured():
+        st.session_state.connector_msg = "Connect link expire aayiduchu. Settings-la irundhu again Connect pannunga."
+    else:
+        try:
+            resp = requests.post("https://oauth2.googleapis.com/token", data={
+                "code": code, "client_id": client_id,
+                "client_secret": client_secret, "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            }, timeout=20)
+            resp.raise_for_status()
+            _store_google_token(resp.json())
+            try:
+                info = requests.get(
+                    "https://openidconnect.googleapis.com/v1/userinfo",
+                    headers={"Authorization": "Bearer " + st.session_state.google_token["access_token"]},
+                    timeout=15).json()
+                st.session_state.google_token["email"] = info.get("email", "")
+            except Exception:
+                pass
+            st.session_state.connector_msg = (
+                f"✅ {GOOGLE_CONNECTORS[connector][0]} connected"
+                + (f" ({st.session_state.google_token['email']})"
+                   if st.session_state.google_token.get("email") else "")
+                + ". Ipo chat-la kekkalam.")
+            st.session_state.connector_preview = connector
+        except Exception as e:
+            st.session_state.connector_msg = f"Connect fail aayiduchu: {e}"
+    st.session_state.liba_view = "settings"
+    st.query_params.clear()
+
+def connector_connected(connector):
+    token = st.session_state.get("google_token") or {}
+    return GOOGLE_CONNECTORS[connector][2] in (token.get("scopes") or [])
+
+def _google_access_token():
+    token = st.session_state.get("google_token") or {}
+    if not token.get("access_token"):
+        return ""
+    if time.time() < token.get("expires_at", 0):
+        return token["access_token"]
+    if not token.get("refresh_token"):
+        return ""
+    client_id, client_secret, _uri = _oauth_config()
+    try:
+        resp = requests.post("https://oauth2.googleapis.com/token", data={
+            "refresh_token": token["refresh_token"], "client_id": client_id,
+            "client_secret": client_secret, "grant_type": "refresh_token",
+        }, timeout=20)
+        resp.raise_for_status()
+        _store_google_token(resp.json())
+        return st.session_state.google_token["access_token"]
+    except Exception:
+        return ""
+
+def _google_get(url, params=None):
+    access = _google_access_token()
+    if not access:
+        raise RuntimeError("Google connection expire aayiduchu. Settings-la again Connect pannunga.")
+    resp = requests.get(url, params=params or {},
+                        headers={"Authorization": "Bearer " + access}, timeout=20)
+    resp.raise_for_status()
+    return resp.json()
+
+def connector_preview_lines(connector):
+    """Real data from Google, read-only. Returns list of plain lines."""
+    if connector == "gmail":
+        data = _google_get("https://gmail.googleapis.com/gmail/v1/users/me/messages",
+                           {"maxResults": 5})
+        lines = []
+        for item in data.get("messages", []):
+            msg = _google_get(
+                f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{item['id']}",
+                {"format": "metadata"})
+            headers = {h["name"]: h["value"]
+                       for h in msg.get("payload", {}).get("headers", [])}
+            lines.append(f"{headers.get('Date', '')} | {headers.get('From', '')} | "
+                         f"{headers.get('Subject', '(no subject)')}")
+        return lines or ["Inbox-la email illa."]
+    if connector == "calendar":
+        now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+        data = _google_get(
+            "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+            {"timeMin": now, "maxResults": 5, "singleEvents": "true",
+             "orderBy": "startTime"})
+        lines = []
+        for ev in data.get("items", []):
+            start = ev.get("start", {})
+            lines.append(f"{start.get('dateTime') or start.get('date', '')} | "
+                         f"{ev.get('summary', '(no title)')}")
+        return lines or ["Upcoming events illa."]
+    if connector in ("drive", "docs", "sheets"):
+        mime = {"docs": "application/vnd.google-apps.document",
+                "sheets": "application/vnd.google-apps.spreadsheet"}.get(connector)
+        params = {"pageSize": 5, "orderBy": "modifiedTime desc",
+                  "fields": "files(name,mimeType,modifiedTime,webViewLink)",
+                  "q": "trashed=false" + (f" and mimeType='{mime}'" if mime else "")}
+        data = _google_get("https://www.googleapis.com/drive/v3/files", params)
+        lines = [f"{f.get('modifiedTime', '')[:10]} | {f.get('name', '')}"
+                 for f in data.get("files", [])]
+        return lines or ["Files illa."]
+    if connector == "contacts":
+        data = _google_get(
+            "https://people.googleapis.com/v1/people/me/connections",
+            {"personFields": "names,emailAddresses", "pageSize": 5})
+        lines = []
+        for person in data.get("connections", []):
+            names = person.get("names") or [{}]
+            emails = person.get("emailAddresses") or [{}]
+            lines.append(f"{names[0].get('displayName', '')} | {emails[0].get('value', '')}")
+        return lines or ["Contacts illa."]
+    if connector == "tasks":
+        data = _google_get("https://tasks.googleapis.com/tasks/v1/users/@me/lists")
+        lines = []
+        for tasklist in (data.get("items") or [])[:3]:
+            items = _google_get(
+                f"https://tasks.googleapis.com/tasks/v1/lists/{tasklist['id']}/tasks",
+                {"maxResults": 5})
+            for task in items.get("items", []):
+                lines.append(f"{tasklist.get('title', '')}: {task.get('title', '')}"
+                             + (f" (due {task['due'][:10]})" if task.get("due") else ""))
+        return lines or ["Google Tasks illa."]
+    return []
+
+_CONNECTOR_CUES = {
+    "gmail": ("my email", "my mail", "inbox", "gmail", "en email", "en mail",
+              "recent email", "recent mail", "mail check", "email check",
+              "mail vandhuruka", "email vandhuruka"),
+    "calendar": ("my calendar", "google calendar", "en calendar",
+                 "my schedule", "upcoming event", "calendar event"),
+    "drive": ("my drive", "google drive", "drive file", "en drive"),
+    "docs": ("my docs", "google docs", "en document"),
+    "sheets": ("my sheets", "google sheets", "en sheet"),
+    "contacts": ("my contacts", "google contacts", "en contact"),
+    "tasks": ("google tasks", "my google task"),
+}
+
+def connector_context_for_prompt(prompt):
+    """If the user asks about a connected service, fetch its real data
+    for the model. If not connected, say so honestly instead of faking."""
+    low = " " + prompt.lower() + " "
+    for connector, cues in _CONNECTOR_CUES.items():
+        if any(cue in low for cue in cues):
+            name = GOOGLE_CONNECTORS[connector][0]
+            if connector_connected(connector):
+                try:
+                    lines = connector_preview_lines(connector)
+                    return (f"\n\nLive {name} data (read-only, just fetched):\n"
+                            + "\n".join("- " + line for line in lines)
+                            + "\nAnswer using only this data. Do not invent "
+                              "emails, events, files or contacts.")
+                except Exception as e:
+                    return (f"\n\n{name} data fetch fail aayiduchu ({e}). "
+                            "Tell the user plainly and ask them to reconnect "
+                            "in Settings > Connectors.")
+            return (f"\n\n{name} is NOT connected to LIBA AI yet, so you have "
+                    "no access to the user's real data. Tell the user plainly "
+                    "in their language: Settings > Connectors-la Connect "
+                    "panna dhaan paaka mudiyum. Do not invent any data.")
+    return ""
+
+def render_connectors():
+    st.markdown("### Connectors")
+    msg = st.session_state.pop("connector_msg", "")
+    if msg:
+        st.info(msg)
+    configured = oauth_configured()
+    if not configured:
+        st.warning("Google connect innum setup aagala da. Owner Google Cloud-la "
+                   "OAuth client create panni, Streamlit Secrets-la add panna "
+                   "dhaan Connect work aagum. Adhu varaikkum fake connect illa.")
+        with st.expander("Owner setup (one time)"):
+            st.markdown(
+                "1. Google Cloud Console-la project create panni **Gmail API, "
+                "Google Calendar API, Google Drive API, People API, Google "
+                "Tasks API** enable pannunga.\n"
+                "2. **Google Auth Platform**: External, app name LIBA AI, "
+                "ungal email-a **Test user**-a add pannunga.\n"
+                "3. **Clients > Create OAuth client > Web application**. "
+                "Authorized redirect URI: indha app-oda exact URL "
+                "(`https://...streamlit.app/`).\n"
+                "4. Streamlit app **Settings > Secrets**-la indha 3 line "
+                "add pannunga (GitHub-la podadhinga):\n"
+                "`GOOGLE_OAUTH_CLIENT_ID = \"...\"`\n"
+                "`GOOGLE_OAUTH_CLIENT_SECRET = \"...\"`\n"
+                "`GOOGLE_OAUTH_REDIRECT_URI = \"https://...streamlit.app/\"`\n"
+                "Note: Google verification illaama, unga account mattum "
+                "test user-a connect aagum, 'unverified app' warning varum. "
+                "Public users-ku Google verification venum.")
+    st.caption("Read-only dhaan: LIBA email anuppadhu, edhuvum delete/change "
+               "pannadhu. Password Google page-laye poduvinga, LIBA paakadhu. "
+               "Connection indha session mattum; app reopen panna again connect pannanum.")
+    tab_available, tab_connected = st.tabs(["Available", "Connected"])
+    with tab_available:
+        for connector, (name, desc, _scope) in GOOGLE_CONNECTORS.items():
+            col_text, col_btn = st.columns([4, 1])
+            col_text.markdown(f"**{name}**  \n{desc}")
+            if connector_connected(connector):
+                if col_btn.button("View", key=f"conn_view_{connector}"):
+                    st.session_state.connector_preview = connector
+                    st.rerun()
+            elif configured:
+                col_btn.link_button("Connect", google_auth_url(connector))
+            else:
+                col_btn.button("Connect", key=f"conn_off_{connector}", disabled=True)
+        st.markdown("**More**")
+        for name, desc in OTHER_CONNECTORS:
+            col_text, col_btn = st.columns([4, 1])
+            col_text.markdown(f"**{name}**  \n{desc}")
+            col_btn.button("Soon", key=f"conn_soon_{name}", disabled=True)
+    with tab_connected:
+        connected = [c for c in GOOGLE_CONNECTORS if connector_connected(c)]
+        if not connected:
+            st.caption("Innum edhuvum connect aagala.")
+        else:
+            email = (st.session_state.get("google_token") or {}).get("email", "")
+            if email:
+                st.caption(f"Google account: {email}")
+            for connector in connected:
+                col_text, col_btn = st.columns([4, 1])
+                col_text.markdown(f"**{GOOGLE_CONNECTORS[connector][0]}**  \nConnected · read-only")
+                if col_btn.button("View", key=f"conn_cview_{connector}"):
+                    st.session_state.connector_preview = connector
+                    st.rerun()
+            if st.button("Disconnect Google (indha session)", use_container_width=True,
+                         key="conn_disconnect"):
+                st.session_state.pop("google_token", None)
+                st.session_state.pop("connector_preview", None)
+                st.rerun()
+            st.caption("Full-a remove panna: myaccount.google.com/permissions")
+    preview = st.session_state.get("connector_preview")
+    if preview and connector_connected(preview):
+        st.markdown(f"**{GOOGLE_CONNECTORS[preview][0]} — recent**")
+        try:
+            with st.spinner("Google-la irundhu edukuren..."):
+                for line in connector_preview_lines(preview):
+                    st.markdown(f"- {line}")
+        except Exception as e:
+            st.error(f"Data edukka mudiyala: {e}")
+
+handle_oauth_callback()
+
+
 # ================= CUSTOM HAMBURGER + DRAWER (clean, like screenshot) =================
 # LIBA AI / Main chat / Library / Goals / Settings / Search / New chat
 # Native Streamlit sidebar control is invisible on mobile, so LIBA uses its
@@ -1230,6 +1584,7 @@ elif _view == "settings":
     st.markdown("## Settings")
     st.selectbox("Mode", list(ROUTING_MODES.keys()), key="mode_select")
     st.caption("Rahman · Free plan")
+    render_connectors()
     if st.button("🗑️ Delete this chat", use_container_width=True, key="delete_chat"):
         del st.session_state.chats[st.session_state.current_chat_id]
         if not st.session_state.chats:
@@ -1857,6 +2212,8 @@ elif prompt:
                 with st.spinner("🌐 Searching live web..."):
                     search_context = web_search_context(prompt)
 
+            connector_context = connector_context_for_prompt(prompt)
+
             canva_instruction = "\nFormat the response as structured Canva presentation/poster slide blocks (Slide Title, Headline, Visual Suggestion, Body Copy) ready to copy into Canva." if canva_mode else ""
 
             system_prompt = (
@@ -1869,6 +2226,7 @@ elif prompt:
                 + url_context
                 + api_context
                 + search_context
+                + connector_context
             )
 
             reply = None

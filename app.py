@@ -263,6 +263,67 @@ def is_webapp_correction(prompt, messages):
             "venum", "vendam", "illa", "work aagala", "not working", "error")
     return any(c in text for c in cues)
 
+def detect_create_intent(prompt, has_photo=False):
+    """Auto-create routing (2026-12-31): user just asks in chat, no menu.
+    'poster create pannu' -> image, 'website venum' -> web,
+    'resume ready pannu' -> word, 'excel la kodu' -> excel, etc.
+    Returns web/pdf/word/excel/csv/ppt/text/image or None (normal chat).
+    Questions ('what is a pdf', 'how to make a website') stay chat."""
+    text = prompt.lower().strip()
+    if not text:
+        return None
+    verbs = (r"create|make|generate|build|design|draw|write|prepare|give|send|"
+             r"ready|pannu|pannunga|seiyu|sei|venum|thaa|thaanga|tharunga|"
+             r"kodu|kodunga|edit|change|maathu|mathu|download")
+    has_verb = bool(re.search(r"\b(" + verbs + r")\b", text))
+    question = bool(re.match(
+        r"(what|how|why|when|where|who|which|explain|meaning|define|"
+        r"enna|epdi|eppadi|yen)\b", text))
+    if question and not re.search(r"\b(pannu|venum|thaa|tharunga|kodu|make me|create for me)\b", text):
+        return None
+    short = len(text.split()) <= 4
+    if not has_verb and not short:
+        # Photo edit cues without a create verb: "background maathu" handled
+        # by verbs above; plain chat about a photo stays chat.
+        return None
+
+    def has(*nouns):
+        return bool(re.search(r"\b(" + "|".join(re.escape(n) for n in nouns) + r")\b", text))
+
+    # Explicit file types first: "website oda pdf thaa" is a PDF.
+    if has("pdf"):
+        return "pdf"
+    if has("excel", "xlsx", "spreadsheet"):
+        return "excel"
+    if has("csv"):
+        return "csv"
+    if has("powerpoint", "pptx", "ppt", "presentation", "slides", "slide"):
+        return "ppt"
+    if has("word", "docx", "document", "letter", "resume", "cv",
+           "application letter", "cover letter"):
+        return "word"
+    if has("text file", "txt", "notepad"):
+        return "text"
+    if has("sheet") and has_verb:
+        return "excel"
+    # Web / app / game
+    if has("website", "web app", "webapp", "web page", "webpage", "site",
+           "landing page", "portfolio", "html", "calculator", "todo",
+           "to-do", "timer", "stopwatch", "quiz", "game", "app"):
+        return "web"
+    # Image / design
+    if has("image", "photo", "picture", "poster", "logo", "thumbnail",
+           "wallpaper", "drawing", "painting", "banner", "sticker",
+           "avatar", "icon", "pic"):
+        return "image"
+    # Uploaded photo + edit cue, no noun needed: "cap remove pannu"
+    if has_photo and re.search(
+            r"\b(edit|remove|change|add|background|cap|hair|dress|color|"
+            r"colour|maathu|mathu|azhi|podhu)\b", text):
+        return "image"
+    return None
+
+
 def onemin_edit_photo(uploaded_img, prompt):
     """1min.AI FLUX Kontext Pro true photo edit (keeps same face).
     Uploads the photo via Asset API, then IMAGE_EDITOR feature.
@@ -452,12 +513,30 @@ st.markdown("""
         border-color:rgba(255,255,255,0.14); color:#fff; }
     .stButton > button p { white-space:normal !important; overflow:visible !important;
         text-overflow:clip !important; }
-    [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] {
+    /* Mobile hamburger: always visible, fixed top-left, high contrast.
+       (2026-12-31: it was invisible on phone -- header/toolbar hiding and
+       dark icon on dark background.) */
+    header[data-testid="stHeader"] { display:block !important; visibility:visible !important;
+        background:transparent !important; pointer-events:none !important; }
+    [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
+    [data-testid="stExpandSidebarButton"] {
         display:flex !important; visibility:visible !important; opacity:1 !important;
-        color:var(--liba-text) !important; background:var(--liba-surface) !important;
-        border:1px solid rgba(255,255,255,0.1) !important; border-radius:999px !important;
-        width:40px !important; height:40px !important; top:0.7rem !important; left:0.7rem !important;
-        align-items:center !important; justify-content:center !important; z-index:1000001 !important; }
+        position:fixed !important; pointer-events:auto !important;
+        color:#f0eee6 !important; background:#30302e !important;
+        border:1px solid rgba(255,255,255,0.22) !important; border-radius:999px !important;
+        width:44px !important; height:44px !important; min-width:44px !important;
+        top:0.7rem !important; left:0.7rem !important;
+        align-items:center !important; justify-content:center !important;
+        z-index:1000003 !important; box-shadow:0 2px 12px rgba(0,0,0,0.45) !important; }
+    [data-testid="stSidebarCollapsedControl"] svg,
+    [data-testid="collapsedControl"] svg,
+    [data-testid="stExpandSidebarButton"] svg {
+        color:#f0eee6 !important; fill:#f0eee6 !important;
+        width:24px !important; height:24px !important; display:block !important; }
+    [data-testid="stSidebarCollapsedControl"] button,
+    [data-testid="stExpandSidebarButton"] button {
+        color:#f0eee6 !important; background:transparent !important;
+        width:44px !important; height:44px !important; }
     [data-testid="stChatMessage"] { background:transparent; border:none;
         padding:0.55rem 0.2rem; margin-bottom:0.35rem; }
     [data-testid="stChatMessage"] p { font-size:1rem; line-height:1.65; }
@@ -512,6 +591,11 @@ st.markdown("""
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] { margin:2px 0 6px 0 !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p { font-size:1.02rem !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section button { width:100% !important; min-height:44px !important; border-radius:14px !important; }
+    /* Icons fit like Muse: one outline icon per row, same size, aligned */
+    section[data-testid="stSidebar"] span[data-testid="stIconMaterial"],
+    div[data-testid="stPopoverBody"] span[data-testid="stIconMaterial"] {
+        font-size:22px !important; width:22px !important; height:22px !important;
+        vertical-align:-5px !important; margin-right:10px !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -639,7 +723,7 @@ with st.sidebar:
     _nav = [
         (":material/chat_bubble:  Main chat", "main"),
         (":material/photo_library:  Library", "library"),
-        (":material/flag:  Goals", "goals"),
+        (":material/task_alt:  Goals", "goals"),
         (":material/settings:  Settings", "settings"),
         (":material/search:  Search", "search"),
     ]
@@ -909,25 +993,24 @@ if prompt:
     with st.chat_message("user", avatar="🧑‍💻"):
         st.markdown(prompt)
 
-    # Check if Image Generation is requested
-    img_triggers = ("make image", "create image", "generate image", "draw ", "make a photo", "create a photo", "generate photo", "edit photo", "edit image", "edit this photo", "remove cap", "change background")
-    is_image_request = create_img_mode or any(prompt.lower().strip().startswith(t) or t in prompt.lower() for t in img_triggers)
-
-    doc_triggers = ("word document", "docx", "word file", "pdf file", "pdf document", "make pdf", "create pdf", "generate pdf")
-    is_doc_request = any(w in prompt.lower() for w in doc_triggers)
-    excel_triggers = ("excel", "xlsx", "spreadsheet", "sheet")
-    is_excel_request = any(w in prompt.lower() for w in excel_triggers) and any(
-        w in prompt.lower() for w in ("make", "create", "generate", "blank", "prepare", "give")
-    )
+    # Auto-create from chat prompt, no menu needed (2026-12-31):
+    # image / web / pdf / word / excel / csv / ppt / text, EN + Tanglish.
+    intent = detect_create_intent(prompt, has_photo=uploaded_img is not None)
+    is_image_request = create_img_mode or intent == "image"
+    is_doc_request = intent in ("pdf", "word")
+    is_excel_request = intent == "excel"
+    is_file_request = intent in ("csv", "ppt", "text")
 
     existing_html = last_webapp_html(messages[:-1])
-    is_webapp_request = uploaded_img is None and (is_webapp_prompt(prompt) or is_webapp_correction(prompt, messages[:-1]))
+    _correction = is_webapp_correction(prompt, messages[:-1])
+    is_webapp_request = uploaded_img is None and (
+        intent == "web" or (_correction and intent is None))
 
     with st.chat_message("assistant", avatar="⚛️"):
         if is_webapp_request:
             with st.spinner("🌐 Creating your web app... konjam wait pannunga"):
                 try:
-                    html_code = generate_webapp_html(prompt, existing_html if is_webapp_correction(prompt, messages[:-1]) else None)
+                    html_code = generate_webapp_html(prompt, existing_html if _correction and intent != "web" else None)
                     if not html_code:
                         raise RuntimeError("no html")
                     reply_text = ("🌐 Your web app is ready! Preview keela paarunga, "
@@ -946,7 +1029,7 @@ if prompt:
                     st.error(err_msg)
                     messages.append({"role": "assistant", "content": err_msg})
         elif is_doc_request:
-            want_pdf = "pdf" in prompt.lower()
+            want_pdf = intent == "pdf"
             with st.spinner("📄 Creating your PDF file..." if want_pdf else "📄 Creating your Word document..."):
                 try:
                     content = gemini_text(
@@ -1025,6 +1108,98 @@ if prompt:
                         "role": "assistant", "content": reply_text,
                         "file_bytes": file_bytes, "file_name": "liba_ai_sheet.xlsx",
                         "file_mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    })
+                except Exception as e:
+                    err_msg = friendly_error(e)
+                    st.error(err_msg)
+                    messages.append({"role": "assistant", "content": err_msg})
+        elif is_file_request:
+            _labels = {"csv": "📊 Creating your CSV file...",
+                       "ppt": "📽️ Creating your presentation...",
+                       "text": "📄 Creating your text file..."}
+            with st.spinner(_labels[intent]):
+                try:
+                    if intent == "csv":
+                        csv_text = gemini_text(
+                            "Create spreadsheet data for this request: " + prompt +
+                            "\nOutput ONLY CSV data (header row first, then data rows). "
+                            "No explanation, no code fences.")
+                        csv_text = csv_text.strip().strip("`")
+                        if csv_text.lower().startswith("csv"):
+                            csv_text = csv_text[3:].strip()
+                        file_bytes = csv_text.encode("utf-8")
+                        file_name, file_mime = "liba_ai_data.csv", "text/csv"
+                        reply_text = "Your CSV file is ready. Tap Download to save it."
+                    elif intent == "text":
+                        content = gemini_text(
+                            "Write the full text content for this request: " + prompt +
+                            "\nPlain text only, no markdown symbols, no code fences.")
+                        file_bytes = content.encode("utf-8")
+                        file_name, file_mime = "liba_ai_text.txt", "text/plain"
+                        reply_text = "Your text file is ready. Tap Download to save it."
+                    else:  # ppt
+                        from pptx import Presentation
+                        from pptx.util import Inches, Pt
+                        content = gemini_text(
+                            "Create a presentation for this request: " + prompt +
+                            "\nFormat exactly: first line = presentation title. Then for "
+                            "each slide (5-8 slides): a line '---', slide heading line, "
+                            "then 3-5 bullet lines starting with '- '. Plain text only.")
+                        lines = [ln.rstrip() for ln in content.splitlines()]
+                        pres_title = lines[0].strip() if lines else "LIBA AI Presentation"
+                        slides, current = [], None
+                        for ln in lines[1:]:
+                            if ln.strip() == "---":
+                                current = {"head": "", "bullets": []}
+                                slides.append(current)
+                            elif current is not None and ln.strip():
+                                if not current["head"]:
+                                    current["head"] = ln.strip().lstrip("# ").strip()
+                                else:
+                                    current["bullets"].append(ln.strip().lstrip("-• ").strip())
+                        prs = Presentation()
+                        blank = prs.slide_layouts[6]
+                        def _add_slide(head, bullets, big=False):
+                            slide = prs.slides.add_slide(blank)
+                            box = slide.shapes.add_textbox(
+                                Inches(0.6), Inches(0.5), Inches(8.8), Inches(1.2))
+                            tf = box.text_frame
+                            tf.word_wrap = True
+                            p = tf.paragraphs[0]
+                            p.text = head
+                            p.font.size = Pt(36 if big else 28)
+                            p.font.bold = True
+                            if bullets:
+                                box2 = slide.shapes.add_textbox(
+                                    Inches(0.8), Inches(1.9), Inches(8.4), Inches(4.8))
+                                tf2 = box2.text_frame
+                                tf2.word_wrap = True
+                                for i, b in enumerate(bullets):
+                                    para = tf2.paragraphs[0] if i == 0 else tf2.add_paragraph()
+                                    para.text = "•  " + b
+                                    para.font.size = Pt(20)
+                                    para.space_after = Pt(10)
+                        _add_slide(pres_title, [], big=True)
+                        for s in slides:
+                            if s["head"]:
+                                _add_slide(s["head"], s["bullets"])
+                        buf = io.BytesIO()
+                        prs.save(buf)
+                        file_bytes = buf.getvalue()
+                        file_name = "liba_ai_presentation.pptx"
+                        file_mime = ("application/vnd.openxmlformats-officedocument."
+                                     "presentationml.presentation")
+                        reply_text = "Your presentation is ready. Tap Download to save it."
+                    st.markdown(reply_text)
+                    st.download_button(
+                        f"⬇️ Download {file_name}",
+                        data=file_bytes, file_name=file_name, mime=file_mime,
+                        key="dl_file_new",
+                    )
+                    messages.append({
+                        "role": "assistant", "content": reply_text,
+                        "file_bytes": file_bytes, "file_name": file_name,
+                        "file_mime": file_mime,
                     })
                 except Exception as e:
                     err_msg = friendly_error(e)

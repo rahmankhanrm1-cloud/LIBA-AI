@@ -702,6 +702,17 @@ st.markdown("""
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] > label > div,
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p {
         justify-content:flex-start !important; text-align:left !important; }
+    /* Recent topics in drawer: headline rows, recent first */
+    .liba-recent-head { color:#9a958c; font-size:0.72rem; font-weight:700;
+        letter-spacing:0.12em; margin:18px 10px 6px 10px; }
+    .liba-recent-rule { border-top:1px solid rgba(255,255,255,0.10);
+        margin:14px 4px 2px 4px; }
+    .st-key-liba_recent .stButton > button {
+        min-height:44px !important; padding:0.5rem 0.9rem !important;
+        font-size:0.95rem !important; }
+    .st-key-liba_recent .stButton > button p {
+        display:block !important; white-space:nowrap !important;
+        overflow:hidden !important; text-overflow:ellipsis !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -743,9 +754,38 @@ ATOM_SVG = """
 """
 
 # Session State Initialization
+def chat_headline(chat):
+    """Topic headline for sidebar history: stored title, else first
+    user message, cleaned to one short line."""
+    title = " ".join(str(chat.get("title") or "").split())
+    if not title or title in ("New Conversation", "✅ Tasks"):
+        for _m in chat.get("messages", []):
+            if _m.get("role") == "user" and str(_m.get("content") or "").strip():
+                title = " ".join(str(_m["content"]).split())
+                break
+    if not title:
+        title = "New Conversation"
+    return title[:42] + ("…" if len(title) > 42 else "")
+
+def recent_chat_ids():
+    """Chat ids with messages, most recently active first. Chats from
+    before updated_at existed fall back to insertion order (newest last
+    inserted = most recent)."""
+    items = [(i, cid, c) for i, (cid, c) in enumerate(st.session_state.chats.items())
+             if c.get("messages")]
+    items.sort(key=lambda x: (x[2].get("updated_at") or 0, x[0]), reverse=True)
+    return [cid for _, cid, _ in items]
+
+def touch_current_chat(prompt=None):
+    chat = st.session_state.chats[st.session_state.current_chat_id]
+    chat["updated_at"] = time.time()
+    if prompt and not chat.get("messages"):
+        chat["title"] = " ".join(str(prompt).split())[:42]
+
 if "chats" not in st.session_state:
     first_id = str(uuid.uuid4())[:8]
-    st.session_state.chats = {first_id: {"title": "New Conversation", "messages": []}}
+    st.session_state.chats = {first_id: {"title": "New Conversation", "messages": [],
+                                         "updated_at": time.time()}}
     st.session_state.current_chat_id = first_id
 if "last_audio_id" not in st.session_state:
     st.session_state.last_audio_id = None
@@ -854,12 +894,30 @@ if st.session_state.liba_menu_open:
                 st.rerun()
         if st.button(":material/edit_square:  New chat", use_container_width=True, key="nav_new_chat"):
             new_id = str(uuid.uuid4())[:8]
-            st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
+            st.session_state.chats[new_id] = {"title": "New Conversation", "messages": [],
+                                              "updated_at": time.time()}
             st.session_state.current_chat_id = new_id
             st.session_state.last_audio_id = None
             st.session_state.liba_view = "main"
             st.session_state.liba_menu_open = False
             st.rerun()
+        # Recent topics: every topic chatted, headline only, recent
+        # first. Tap a headline to open that topic again.
+        _recent = recent_chat_ids()
+        if _recent:
+            st.markdown("<div class='liba-recent-rule'></div>"
+                        "<div class='liba-recent-head'>RECENT</div>",
+                        unsafe_allow_html=True)
+            with st.container(key="liba_recent"):
+                for _cid in _recent[:20]:
+                    _headline = chat_headline(st.session_state.chats[_cid])
+                    if st.button(_headline, use_container_width=True,
+                                 key=f"recent_chat_{_cid}",
+                                 type="primary" if _cid == st.session_state.current_chat_id else "secondary"):
+                        st.session_state.current_chat_id = _cid
+                        st.session_state.liba_view = "main"
+                        st.session_state.liba_menu_open = False
+                        st.rerun()
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 # mode -> (instruction, temperature, max output tokens)
@@ -926,8 +984,10 @@ elif _view == "settings":
         del st.session_state.chats[st.session_state.current_chat_id]
         if not st.session_state.chats:
             _nid = str(uuid.uuid4())[:8]
-            st.session_state.chats = {_nid: {"title": "New Conversation", "messages": []}}
-        st.session_state.current_chat_id = list(st.session_state.chats.keys())[-1]
+            st.session_state.chats = {_nid: {"title": "New Conversation", "messages": [],
+                                             "updated_at": time.time()}}
+        _left = recent_chat_ids()
+        st.session_state.current_chat_id = _left[0] if _left else list(st.session_state.chats.keys())[-1]
         st.session_state.last_audio_id = None
         st.session_state.liba_view = "main"
         st.rerun()
@@ -935,11 +995,11 @@ elif _view == "settings":
 elif _view == "search":
     st.markdown("## Search")
     _q = st.text_input("Search chats", placeholder="Search chats...", label_visibility="collapsed", key="chat_search")
-    for _cid in list(reversed(list(st.session_state.chats.keys()))):
-        _title = st.session_state.chats[_cid]["title"]
+    for _cid in recent_chat_ids():
+        _title = chat_headline(st.session_state.chats[_cid])
         if _q and _q.lower() not in _title.lower():
             continue
-        if st.button(f"💬  {_title[:40]}", key=f"search_chat_{_cid}", use_container_width=True):
+        if st.button(f"💬  {_title}", key=f"search_chat_{_cid}", use_container_width=True):
             st.session_state.current_chat_id = _cid
             st.session_state.liba_view = "main"
             st.rerun()
@@ -1187,8 +1247,7 @@ st.session_state.pending_prompt = None
 _reminder = parse_reminder_prompt(prompt) if prompt else None
 if prompt and _reminder:
     st.session_state.liba_tasks.append(_reminder)
-    if len(messages) == 0:
-        current_chat["title"] = "✅ Tasks"
+    touch_current_chat(prompt)
     messages.append({"role": "user", "content": prompt})
     _when = _reminder["date"] + (f" {_reminder['time']}" if _reminder["time"] else "")
     messages.append({"role": "assistant", "content":
@@ -1200,8 +1259,7 @@ elif prompt:
         st.error("⚠️ GEMINI_API_KEY is missing in Streamlit Secrets.")
         st.stop()
 
-    if len(messages) == 0:
-        current_chat["title"] = prompt[:28]
+    touch_current_chat(prompt)
 
     messages.append({"role": "user", "content": prompt})
     with st.chat_message("user", avatar="🧑‍💻"):

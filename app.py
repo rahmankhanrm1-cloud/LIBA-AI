@@ -423,8 +423,8 @@ st.markdown("""
         border-right:1px solid rgba(255,255,255,0.06); }
     section[data-testid="stSidebar"] .stButton > button {
         background:transparent; border:none; color:var(--liba-text);
-        text-align:left; justify-content:flex-start; border-radius:999px;
-        padding:0.45rem 0.9rem; font-size:0.9rem; }
+        text-align:left; justify-content:flex-start; border-radius:14px;
+        padding:0.65rem 0.9rem; font-size:1rem; min-height:48px; }
     section[data-testid="stSidebar"] .stButton > button:hover { background:var(--liba-surface2); }
     section[data-testid="stSidebar"] .stButton > button[kind="primary"] {
         background:var(--liba-surface2); color:var(--liba-text); font-weight:600; }
@@ -626,45 +626,31 @@ def fetch_free_api_context(preset):
         return ""
     return ""
 
-# ================= SIDEBAR (Claude-style) =================
+# ================= SIDEBAR (clean, like screenshot) =================
+# LIBA AI / Main chat / Library / Goals / Settings / Search / New chat
+st.session_state.setdefault("liba_view", "main")
+st.session_state.setdefault("liba_goals", [])
 with st.sidebar:
     st.markdown("<div class='liba-side-head'>LIBA AI<span class='liba-star'>✳</span></div>", unsafe_allow_html=True)
-    search_q = st.text_input("Search chats", placeholder="🔍  Search chats...", label_visibility="collapsed", key="chat_search")
-    if st.button("➕   New Chat", use_container_width=True, type="primary"):
+    _nav = [
+        (":material/chat_bubble:  Main chat", "main"),
+        (":material/photo_library:  Library", "library"),
+        (":material/flag:  Goals", "goals"),
+        (":material/settings:  Settings", "settings"),
+        (":material/search:  Search", "search"),
+    ]
+    for _label, _view in _nav:
+        if st.button(_label, use_container_width=True, key=f"nav_{_view}",
+                     type="primary" if st.session_state.liba_view == _view else "secondary"):
+            st.session_state.liba_view = _view
+            st.rerun()
+    if st.button(":material/edit_square:  New chat", use_container_width=True, key="nav_new_chat"):
         new_id = str(uuid.uuid4())[:8]
         st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
         st.session_state.current_chat_id = new_id
         st.session_state.last_audio_id = None
+        st.session_state.liba_view = "main"
         st.rerun()
-    st.markdown("<div class='liba-side-label'>STARRED</div>", unsafe_allow_html=True)
-    if st.button("⭐   Tamil & Tanglish Translator", use_container_width=True, key="starred_translator"):
-        new_id = str(uuid.uuid4())[:8]
-        st.session_state.chats[new_id] = {"title": "Tamil & Tanglish Translator", "messages": []}
-        st.session_state.current_chat_id = new_id
-        st.session_state.pending_prompt = "Translate between Tamil, Tanglish and English. Ask me what to translate."
-        st.rerun()
-    st.markdown("<div class='liba-side-label'>RECENTS</div>", unsafe_allow_html=True)
-    for cid in list(reversed(list(st.session_state.chats.keys()))):
-        chat_title = st.session_state.chats[cid]["title"]
-        if search_q and search_q.lower() not in chat_title.lower():
-            continue
-        if st.button(f"☰   {chat_title[:30]}", key=f"chat_{cid}", use_container_width=True):
-            st.session_state.current_chat_id = cid
-            st.rerun()
-    if st.button("🗑️   Delete this chat", use_container_width=True, key="delete_chat"):
-        del st.session_state.chats[st.session_state.current_chat_id]
-        if not st.session_state.chats:
-            new_id = str(uuid.uuid4())[:8]
-            st.session_state.chats = {new_id: {"title": "New Conversation", "messages": []}}
-        st.session_state.current_chat_id = list(st.session_state.chats.keys())[-1]
-        st.session_state.last_audio_id = None
-        st.rerun()
-    st.markdown(
-        "<div class='liba-profile'><div class='liba-avatar'>R</div>"
-        "<div><div style='font-weight:600;'>Rahman</div>"
-        "<div style='color:var(--liba-muted);font-size:0.8rem;'>Free plan</div></div></div>",
-        unsafe_allow_html=True,
-    )
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 # mode -> (instruction, temperature, max output tokens)
@@ -685,6 +671,70 @@ mode_instruction, mode_temperature, mode_max_tokens = ROUTING_MODES[selected_mod
 # Active Chat Reference
 current_chat = st.session_state.chats[st.session_state.current_chat_id]
 messages = current_chat["messages"]
+
+# ---- Sidebar pages: Library / Goals / Settings / Search ----
+_view = st.session_state.get("liba_view", "main")
+if _view == "library":
+    st.markdown("## Library")
+    _found = False
+    for _chat in st.session_state.chats.values():
+        for _i, _m in enumerate(_chat["messages"]):
+            if _m.get("image_bytes"):
+                _found = True
+                st.image(_m["image_bytes"], use_container_width=True)
+                st.download_button("⬇️ Download Image", data=_m["image_bytes"],
+                                   file_name="liba-image.png", mime="image/png",
+                                   key=f"lib_img_{id(_m)}")
+            if _m.get("file_bytes"):
+                _found = True
+                st.download_button(f"⬇️ {_m.get('file_name', 'file')}", data=_m["file_bytes"],
+                                   file_name=_m.get("file_name", "liba_ai_file"),
+                                   mime=_m.get("file_mime", "application/octet-stream"),
+                                   key=f"lib_file_{id(_m)}")
+    if not _found:
+        st.caption("No files yet. Create an image, website or document in Main chat.")
+    st.stop()
+elif _view == "goals":
+    st.markdown("## Goals")
+    _goal = st.text_input("New goal", placeholder="Type your goal...", label_visibility="collapsed", key="goal_input")
+    if st.button("➕ Add goal", use_container_width=True) and _goal.strip():
+        st.session_state.liba_goals.append(_goal.strip())
+        st.rerun()
+    for _i, _g in enumerate(st.session_state.liba_goals):
+        _c1, _c2 = st.columns([5, 1])
+        _c1.markdown(f"🎯 {_g}")
+        if _c2.button("🗑️", key=f"goal_del_{_i}"):
+            del st.session_state.liba_goals[_i]
+            st.rerun()
+    if not st.session_state.liba_goals:
+        st.caption("No goals yet.")
+    st.stop()
+elif _view == "settings":
+    st.markdown("## Settings")
+    st.selectbox("Mode", list(ROUTING_MODES.keys()), key="mode_select")
+    st.caption("Rahman · Free plan")
+    if st.button("🗑️ Delete this chat", use_container_width=True, key="delete_chat"):
+        del st.session_state.chats[st.session_state.current_chat_id]
+        if not st.session_state.chats:
+            _nid = str(uuid.uuid4())[:8]
+            st.session_state.chats = {_nid: {"title": "New Conversation", "messages": []}}
+        st.session_state.current_chat_id = list(st.session_state.chats.keys())[-1]
+        st.session_state.last_audio_id = None
+        st.session_state.liba_view = "main"
+        st.rerun()
+    st.stop()
+elif _view == "search":
+    st.markdown("## Search")
+    _q = st.text_input("Search chats", placeholder="Search chats...", label_visibility="collapsed", key="chat_search")
+    for _cid in list(reversed(list(st.session_state.chats.keys()))):
+        _title = st.session_state.chats[_cid]["title"]
+        if _q and _q.lower() not in _title.lower():
+            continue
+        if st.button(f"💬  {_title[:40]}", key=f"search_chat_{_cid}", use_container_width=True):
+            st.session_state.current_chat_id = _cid
+            st.session_state.liba_view = "main"
+            st.rerun()
+    st.stop()
 
 # Gemini-style greeting + suggestion cards (only when chat is empty)
 suggestion_prompt = None

@@ -508,6 +508,10 @@ st.markdown("""
     div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.02rem !important; line-height:1.35 !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] small { display:none !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { min-height:44px !important; }
+    /* Direct pickers in + menu: label is the row title, Browse is one big tap target */
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] { margin:2px 0 6px 0 !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p { font-size:1.02rem !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section button { width:100% !important; min-height:44px !important; border-radius:14px !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -827,34 +831,36 @@ with bottom_container:
     use_web_search = True
     canva_mode = False
     free_api_preset = "None"
-    # + menu: clean 4 rows only, like user's screenshot (2026-12-31):
-    # Camera / Photos / Videos / Files. Tap a row, its picker opens below.
+    # + menu: Camera / Photos / Videos / Files, like user's screenshot.
+    # IMPORTANT (2026-12-31 fix): do NOT put a button first and the picker
+    # after it inside the popover -- tapping the button reruns the app,
+    # Streamlit closes the popover, and the picker never shows ("choose
+    # panna ethuvume aagala"). Photos/Videos/Files uploaders sit directly
+    # in the menu, so one tap on Browse opens the phone picker. Camera
+    # renders outside the popover (below) so it stays visible.
     uploaded_img = None
     uploaded_doc = None
     uploaded_video = None
     with st.popover("＋"):
-        _menu = [
-            (":material/photo_camera:  Camera", "camera"),
-            (":material/image:  Photos", "photos"),
-            (":material/play_circle:  Videos", "videos"),
-            (":material/attach_file:  Files", "files"),
-        ]
-        for _label, _choice in _menu:
-            if st.button(_label, key=f"plus_menu_{_choice}", use_container_width=True):
-                st.session_state.plus_choice = _choice
-        _choice = st.session_state.get("plus_choice")
-        if _choice == "camera":
-            uploaded_img = st.camera_input("Camera", label_visibility="collapsed",
-                                           key="plus_camera")
-        elif _choice == "photos":
-            uploaded_img = st.file_uploader("Photos", type=["png", "jpg", "jpeg", "webp"],
-                                            label_visibility="collapsed", key="plus_img")
-        elif _choice == "videos":
-            uploaded_video = st.file_uploader("Videos", type=["mp4", "mov", "webm", "mkv"],
-                                              label_visibility="collapsed", key="plus_video")
-        elif _choice == "files":
-            uploaded_doc = st.file_uploader("Files", type=["pdf", "xlsx", "docx", "txt", "csv"],
-                                            label_visibility="collapsed", key="plus_doc")
+        if st.button(":material/photo_camera:  Camera", key="plus_menu_camera",
+                     use_container_width=True):
+            st.session_state.plus_camera_open = True
+        uploaded_img = st.file_uploader(
+            ":material/image:  Photos", type=["png", "jpg", "jpeg", "webp"],
+            key="plus_img")
+        uploaded_video = st.file_uploader(
+            ":material/play_circle:  Videos", type=["mp4", "mov", "webm", "mkv"],
+            key="plus_video")
+        uploaded_doc = st.file_uploader(
+            ":material/attach_file:  Files", type=["pdf", "xlsx", "docx", "txt", "csv"],
+            key="plus_doc")
+    if st.session_state.get("plus_camera_open"):
+        _cam = st.camera_input("📷 Camera", key="plus_camera")
+        if _cam is not None:
+            uploaded_img = _cam
+        if st.button("✕ Close camera", key="plus_camera_close"):
+            st.session_state.plus_camera_open = False
+            st.rerun()
     badges = []
     if uploaded_img is not None:
         badges.append(f"<span class='attach-badge'>🖼️ {uploaded_img.name}</span>")

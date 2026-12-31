@@ -735,27 +735,6 @@ for idx, msg in enumerate(messages):
                     st.session_state.pending_prompt = last_question
                     st.rerun()
 
-            # Compact Connector Action Row
-            gmail_body = urllib.parse.quote(msg["content"][:1500])
-            c1, c2, c3 = st.columns(3)
-            with c1:
-                st.link_button("📧 Gmail", f"https://mail.google.com/mail/?view=cm&fs=1&body={gmail_body}", use_container_width=True)
-            with c2:
-                st.link_button("🎨 Canva", "https://www.canva.com/create/", use_container_width=True)
-            with c3:
-                if st.session_state.webhook_url.strip():
-                    if st.button("🚀 Webhook", key=f"wh_{idx}", use_container_width=True):
-                        try:
-                            prev_q = messages[idx - 1]["content"] if idx > 0 else ""
-                            requests.post(
-                                st.session_state.webhook_url.strip(),
-                                json={"prompt": prev_q, "response": msg["content"], "source": "LIBA-AI"},
-                                timeout=8
-                            )
-                            st.toast("✅ Sent to Webhook!")
-                        except Exception as e:
-                            st.error(f"Webhook error: {e}")
-
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
 bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
@@ -763,66 +742,33 @@ with bottom_container:
     _sel = st.segmented_control("Mode", ["Chat", "Task"], default="Chat",
                                 label_visibility="collapsed", key="liba_chat_task")
     st.session_state.liba_task_mode = _sel or "Chat"
-    ctrl_l, ctrl_r = st.columns([1, 1], vertical_alignment="center")
-    with ctrl_l:
-        with st.popover("＋"):
-            st.markdown("<div style='text-align:center;font-size:1.25rem;font-weight:700;margin:4px 0 14px 0'>Add to chat</div><div class='liba-plus-row'>"
-                        "<div class='liba-plus-card'><span class='ic'>🖼️</span>Photos</div>"
-                        "<div class='liba-plus-card'><span class='ic'>📷</span>Camera</div>"
-                        "<div class='liba-plus-card'><span class='ic'>😊</span>Avatar</div>"
-                        "<div class='liba-plus-card'><span class='ic'>📁</span>Files</div></div>",
-                        unsafe_allow_html=True)
-            _menu = [
-                ("📎  Add local files", None),
-                ("📚  Library", "Show my saved chats and files"),
-                ("🗂️  Recent tasks", "Show recent tasks"),
-                ("🧩  Skills", "What skills can you do?"),
-                ("🖼️  Create image", "Make image "),
-                ("🎬  Create video  New", None),
-                ("✨  Edit image", "Edit this image: "),
-                ("🎵  Generate audio", "Write a song lyric and music idea about "),
-                ("🎮  Create games  New", "Create a simple game about "),
-                ("📊  Create slides", "Create slides about "),
-                ("🌐  Build website", "Build a website for "),
-                ("🔎  Deep Research", "Do deep research with sources about "),
-                ("📖  Guided Learning", "Teach me step by step: "),
-            ]
-            for _mi, (_label, _prefix) in enumerate(_menu):
-                if st.button(_label, key=f"plus_menu_{_mi}", use_container_width=True):
-                    if _prefix is None:
-                        st.toast("Coming soon / use Files above")
-                    else:
-                        st.session_state.pending_prompt = _prefix
-                        st.rerun()
-            st.markdown("---")
-            uploaded_img = st.file_uploader("Photos", type=["png", "jpg", "jpeg", "webp"], key="plus_img", label_visibility="collapsed")
-            uploaded_doc = st.file_uploader("Files", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc", label_visibility="collapsed")
-            audio_value = st.audio_input("Voice", key="plus_mic", label_visibility="collapsed") if hasattr(st, "audio_input") else None
-            col_t1, col_t2 = st.columns(2)
-            with col_t1:
-                create_img_mode = st.toggle("🎨 Create Image", value=False)
-            with col_t2:
-                use_web_search = st.toggle("🌐 Web Search (Auto)", value=True,
-                                           help="ON: LIBA searches only when your question needs fresh facts.")
-            st.markdown("---")
-            canva_mode = st.toggle("🎨 Canva Design Layout Mode", value=False)
-            free_api_preset = st.selectbox(
-                "🌐 Free Live API",
-                ["None", "Live Weather (Kuwait - Open-Meteo)", "Currency Rates (Frankfurter API)", "Tech News (HackerNews API)"],
-                key="free_api_select"
-            )
-            st.text_input("⚡ Webhook URL", placeholder="https://hook.make.com/...", key="webhook_url")
-    with ctrl_r:
-        st.selectbox("Mode", list(ROUTING_MODES.keys()), label_visibility="collapsed", key="mode_select")
+    create_img_mode = False
+    use_web_search = True
+    canva_mode = False
+    free_api_preset = "None"
+    with st.popover("＋"):
+        st.markdown("<div style='text-align:center;font-size:1.25rem;font-weight:700;margin:4px 0 14px 0'>Add to chat</div>", unsafe_allow_html=True)
+        _menu = [
+            ("🖼️  Create image", "Make image "),
+            ("✨  Edit image", "Edit this image: "),
+            ("🌐  Build website", "Build a website for "),
+            ("🎮  Create game", "Create a simple game about "),
+            ("🔎  Deep Research", "Do deep research with sources about "),
+            ("📖  Guided Learning", "Teach me step by step: "),
+        ]
+        for _mi, (_label, _prefix) in enumerate(_menu):
+            if st.button(_label, key=f"plus_menu_{_mi}", use_container_width=True):
+                st.session_state.pending_prompt = _prefix
+                st.rerun()
+        st.markdown("---")
+        uploaded_img = st.file_uploader("🖼️ Photo", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
+        uploaded_doc = st.file_uploader("📁 File", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
+        audio_value = st.audio_input("🎙️ Voice", key="plus_mic") if hasattr(st, "audio_input") else None
     badges = []
     if uploaded_img is not None:
         badges.append(f"<span class='attach-badge'>🖼️ {uploaded_img.name}</span>")
     if uploaded_doc is not None:
         badges.append(f"<span class='attach-badge'>📄 {uploaded_doc.name}</span>")
-    if create_img_mode:
-        badges.append("<span class='attach-badge'>🎨 Image Mode ON</span>")
-    if canva_mode:
-        badges.append("<span class='attach-badge'>🎨 Canva Layout ON</span>")
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 

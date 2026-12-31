@@ -1145,13 +1145,22 @@ OTHER_CONNECTORS = [
     ("Instagram", "Needs a Meta developer app and Instagram approval"),
     ("Outlook Mail", "Needs a Microsoft developer app registration"),
     ("Meta AI", "No public connector API for personal accounts"),
-    ("Lulu Hypermarket", "No public connector API"),
 ]
 
 def _oauth_config():
-    return (get_secret("GOOGLE_OAUTH_CLIENT_ID"),
-            get_secret("GOOGLE_OAUTH_CLIENT_SECRET"),
-            get_secret("GOOGLE_OAUTH_REDIRECT_URI"))
+    # Strip any spaces/newlines a phone paste may have inserted, accept
+    # the shorter secret names too, and default the redirect URI to the
+    # live app URL so only Client ID + Secret must be added in Secrets.
+    def clean(*names):
+        for name in names:
+            value = "".join(str(get_secret(name) or "").split())
+            if value:
+                return value
+        return ""
+    return (clean("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_CLIENT_ID"),
+            clean("GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_CLIENT_SECRET"),
+            clean("GOOGLE_OAUTH_REDIRECT_URI", "GOOGLE_REDIRECT_URI")
+            or "https://liba-ai-lpzrwrhtv7w6xppfmqxappt.streamlit.app/")
 
 def oauth_configured():
     return all(_oauth_config())

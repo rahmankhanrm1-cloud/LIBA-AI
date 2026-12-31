@@ -195,7 +195,7 @@ def _extract_html(text):
     return html
 
 
-def generate_webapp_html(prompt):
+def generate_webapp_html(prompt, existing_html=None):
     """Create a working single-file web app: Gemini first, NVIDIA/Groq/
     OpenRouter fallback (fallback_chat) if Gemini fails or returns junk."""
     instruction = (
@@ -208,7 +208,12 @@ def generate_webapp_html(prompt):
         "complete rather than huge. Output ONLY the HTML document starting with "
         "<!DOCTYPE html>. No explanation, no markdown fences."
     )
-    request = "Build this web app: " + prompt
+    if existing_html:
+        request = ("Update this existing web app. Apply ONLY the user's correction, "
+                   "keep everything else working, return the FULL updated HTML file.\n"
+                   "Correction: " + prompt + "\n\nExisting HTML:\n" + existing_html)
+    else:
+        request = "Build this web app: " + prompt
     html = None
     if gemini_client:
         try:
@@ -238,6 +243,25 @@ def is_webapp_prompt(prompt):
     return bool(re.search(
         r"\b(build|create|make)\s+(a\s+)?(simple\s+)?(website|web\s*app|game)\b",
         text))
+
+def last_webapp_html(messages):
+    for m in reversed(messages):
+        if m.get("html_code"):
+            return m["html_code"]
+    return None
+
+def is_webapp_correction(prompt, messages):
+    """Correction to a web app already in this chat, any mode.
+    e.g. 'button color change pannu', 'add dark mode', 'sari pannu'."""
+    if not last_webapp_html(messages):
+        return False
+    text = " " + prompt.lower().strip() + " "
+    cues = ("change", "fix", "add", "remove", "update", "edit", "modify",
+            "make it", "color", "colour", "button", "dark mode", "bigger",
+            "smaller", "background", "font", "design", "layout", "correct",
+            "maathu", "mathu", "sari pannu", "sari pan", "pannu", "podhu",
+            "venum", "vendam", "illa", "work aagala", "not working", "error")
+    return any(c in text for c in cues)
 
 def onemin_edit_photo(uploaded_img, prompt):
     """1min.AI FLUX Kontext Pro true photo edit (keeps same face).
@@ -817,13 +841,14 @@ if prompt:
         w in prompt.lower() for w in ("make", "create", "generate", "blank", "prepare", "give")
     )
 
-    is_webapp_request = uploaded_img is None and is_webapp_prompt(prompt)
+    existing_html = last_webapp_html(messages[:-1])
+    is_webapp_request = uploaded_img is None and (is_webapp_prompt(prompt) or is_webapp_correction(prompt, messages[:-1]))
 
     with st.chat_message("assistant", avatar="⚛️"):
         if is_webapp_request:
             with st.spinner("🌐 Creating your web app... konjam wait pannunga"):
                 try:
-                    html_code = generate_webapp_html(prompt)
+                    html_code = generate_webapp_html(prompt, existing_html if is_webapp_correction(prompt, messages[:-1]) else None)
                     if not html_code:
                         raise RuntimeError("no html")
                     reply_text = ("🌐 Your web app is ready! Preview keela paarunga, "
@@ -1060,7 +1085,7 @@ if prompt:
             system_prompt = (
                 "You are LIBA AI (Next-Gen AI), a smart, versatile multimodal AI assistant. "
                 "Respond naturally in the user's language (Tamil, Tanglish, or English). "
-                "When asked to build a web page or web app, provide a complete single-file ```html ... ``` block with inline CSS/JS so it can be previewed live. "
+                "Never output raw HTML code in chat. Web apps are handled separately with preview and download. "
                 + mode_instruction
                 + canva_instruction
                 + file_context
@@ -1146,5 +1171,12 @@ if prompt:
                     reply = friendly_error(e)
                 st.markdown(reply)
 
-            messages.append({"role": "assistant", "content": reply})
+            _html = _extract_html(reply) if reply and ("<!doctype html" in reply.lower() or "```html" in reply.lower()) else None
+            if _html:
+                messages.append({"role": "assistant",
+                                 "content": "🌐 Your web app is ready! Preview paarunga, **Download index.html** tap pannunga.",
+                                 "html_code": _html, "file_bytes": _html.encode("utf-8"),
+                                 "file_name": "index.html", "file_mime": "text/html"})
+            else:
+                messages.append({"role": "assistant", "content": reply})
             st.rerun()

@@ -498,7 +498,9 @@ st.markdown("""
     [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button svg { display:none !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button::before { content:"+"; font-size:1.5rem; line-height:1; color:#f0eee6; }
-    div[data-testid="stPopoverBody"] { background:#0d0d0d !important; padding:18px 14px !important; }
+    div[data-testid="stPopoverBody"] { background:#2b2b2b !important; padding:10px 8px !important; border-radius:28px !important; min-width:min(74vw,320px) !important; max-width:min(84vw,340px) !important; }
+    div[data-testid="stPopoverBody"] .stButton > button { min-height:56px !important; border-radius:20px !important; }
+    div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.08rem !important; }
     .liba-plus-card { background:#1c1c1c !important; border-radius:34px !important; padding:22px 4px 16px 4px !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { background:#1c1c1c !important; border:1px dashed rgba(255,255,255,0.18) !important; border-radius:20px !important; padding:8px !important; }
     div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label { color:#f0eee6 !important; font-size:0.95rem !important; }
@@ -775,33 +777,49 @@ with bottom_container:
     use_web_search = True
     canva_mode = False
     free_api_preset = "None"
+    # + menu: clean 4 rows only, like user's screenshot (2026-12-31):
+    # Camera / Photos / Videos / Files. Tap a row, its picker opens below.
+    uploaded_img = None
+    uploaded_doc = None
+    uploaded_video = None
     with st.popover("＋"):
-        st.markdown("<div style='text-align:center;font-size:1.25rem;font-weight:700;margin:4px 0 14px 0'>Add to chat</div>", unsafe_allow_html=True)
         _menu = [
-            ("🖼️  Create image", "Make image "),
-            ("✨  Edit image", "Edit this image: "),
-            ("🌐  Build website", "Build a website for "),
-            ("🎮  Create game", "Create a simple game about "),
-            ("🔎  Deep Research", "Do deep research with sources about "),
-            ("📖  Guided Learning", "Teach me step by step: "),
+            (":material/photo_camera:  Camera", "camera"),
+            (":material/image:  Photos", "photos"),
+            (":material/play_circle:  Videos", "videos"),
+            (":material/attach_file:  Files", "files"),
         ]
-        for _mi, (_label, _prefix) in enumerate(_menu):
-            if st.button(_label, key=f"plus_menu_{_mi}", use_container_width=True):
-                st.session_state.pending_prompt = _prefix
-                st.rerun()
-        st.markdown("---")
-        uploaded_img = st.file_uploader("🖼️ Photo", type=["png", "jpg", "jpeg", "webp"], key="plus_img")
-        uploaded_doc = st.file_uploader("📁 File", type=["pdf", "xlsx", "docx", "txt", "csv"], key="plus_doc")
-        audio_value = st.audio_input("🎙️ Voice", key="plus_mic") if hasattr(st, "audio_input") else None
+        for _label, _choice in _menu:
+            if st.button(_label, key=f"plus_menu_{_choice}", use_container_width=True):
+                st.session_state.plus_choice = _choice
+        _choice = st.session_state.get("plus_choice")
+        if _choice == "camera":
+            uploaded_img = st.camera_input("Camera", label_visibility="collapsed",
+                                           key="plus_camera")
+        elif _choice == "photos":
+            uploaded_img = st.file_uploader("Photos", type=["png", "jpg", "jpeg", "webp"],
+                                            label_visibility="collapsed", key="plus_img")
+        elif _choice == "videos":
+            uploaded_video = st.file_uploader("Videos", type=["mp4", "mov", "webm", "mkv"],
+                                              label_visibility="collapsed", key="plus_video")
+        elif _choice == "files":
+            uploaded_doc = st.file_uploader("Files", type=["pdf", "xlsx", "docx", "txt", "csv"],
+                                            label_visibility="collapsed", key="plus_doc")
     badges = []
     if uploaded_img is not None:
         badges.append(f"<span class='attach-badge'>🖼️ {uploaded_img.name}</span>")
+    if uploaded_video is not None:
+        badges.append(f"<span class='attach-badge'>🎬 {uploaded_video.name}</span>")
     if uploaded_doc is not None:
         badges.append(f"<span class='attach-badge'>📄 {uploaded_doc.name}</span>")
     if badges:
         st.markdown("".join(badges), unsafe_allow_html=True)
 
-    text_prompt = st.chat_input("Ask LIBA AI..." if st.session_state.get("liba_task_mode","Chat")=="Chat" else "Give LIBA a task...")
+    # Mic inside the message box (right side), like the screenshot.
+    _chat = st.chat_input("Ask LIBA AI..." if st.session_state.get("liba_task_mode","Chat")=="Chat" else "Give LIBA a task...",
+                          accept_audio=True)
+    text_prompt = getattr(_chat, "text", _chat) if _chat else None
+    audio_value = getattr(_chat, "audio", None) if _chat else None
     st.markdown("<div class='liba-disclaimer'>LIBA AI can make mistakes. Check important information.</div>", unsafe_allow_html=True)
 
 # Handle Voice Transcription
@@ -1141,6 +1159,19 @@ if prompt:
                                 max_output_tokens=mode_max_tokens,
                             )
                         st.markdown(reply)
+                    elif uploaded_video is not None:
+                        mime_type = uploaded_video.type or "video/mp4"
+                        with st.spinner("⚡ LIBA AI is watching..."):
+                            reply = gemini_text(
+                                [
+                                    types.Part.from_bytes(data=uploaded_video.getvalue(), mime_type=mime_type),
+                                    prompt,
+                                ],
+                                system_instruction=system_prompt,
+                                temperature=mode_temperature,
+                                max_output_tokens=mode_max_tokens,
+                            )
+                        st.markdown(reply)
                     else:
                         history = [
                             types.Content(
@@ -1171,7 +1202,7 @@ if prompt:
                         placeholder.markdown(reply)
             except Exception as e:
                 # Gemini failed: try Groq / OpenRouter free fallback (text only)
-                reply = fallback_chat(messages, system_prompt) if uploaded_img is None else None
+                reply = fallback_chat(messages, system_prompt) if uploaded_img is None and uploaded_video is None else None
                 if not reply:
                     reply = friendly_error(e)
                 st.markdown(reply)

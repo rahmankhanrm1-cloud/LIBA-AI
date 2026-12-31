@@ -762,10 +762,15 @@ for idx, msg in enumerate(messages):
 # ================= BOTTOM + MENU & FULL-WIDTH CHAT INPUT =================
 bottom_container = st.bottom if hasattr(st, "bottom") else st.container()
 with bottom_container:
-    # Chat / Task selector, Gemini-style small pills
-    _sel = st.segmented_control("Mode", ["Chat", "Task"], default="Chat",
-                                label_visibility="collapsed", key="liba_chat_task")
-    st.session_state.liba_task_mode = _sel or "Chat"
+    # Chat / Task selector: starting screen only. Once chatting begins,
+    # hide the pills (user feedback 2026-12-31: not user-friendly mid-chat)
+    # and keep the mode chosen at the start.
+    if len(messages) == 0:
+        _sel = st.segmented_control("Mode", ["Chat", "Task"], default="Chat",
+                                    label_visibility="collapsed", key="liba_chat_task")
+        st.session_state.liba_task_mode = _sel or "Chat"
+    else:
+        st.session_state.setdefault("liba_task_mode", "Chat")
     create_img_mode = False
     use_web_search = True
     canva_mode = False

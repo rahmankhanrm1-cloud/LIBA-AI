@@ -606,25 +606,77 @@ st.markdown("""
     [data-testid="stChatInput"] textarea { padding-left:3.2rem !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button svg { display:none !important; }
     [data-testid="stBottom"] [data-testid="stPopover"] > button::before { content:"+"; font-size:1.5rem; line-height:1; color:#f0eee6; }
-    div[data-testid="stPopoverBody"] { background:#2b2b2b !important; padding:10px 8px !important; border-radius:28px !important; min-width:min(74vw,320px) !important; max-width:min(84vw,340px) !important; }
-    div[data-testid="stPopoverBody"] .stButton > button { min-height:56px !important; border-radius:20px !important; }
-    div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.08rem !important; }
-    .liba-plus-card { background:#1c1c1c !important; border-radius:34px !important; padding:22px 4px 16px 4px !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { background:#1c1c1c !important; border:1px dashed rgba(255,255,255,0.18) !important; border-radius:20px !important; padding:8px !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label { color:#f0eee6 !important; font-size:0.95rem !important; }
-    div[data-testid="stPopoverBody"] .stButton > button { text-align:left !important; justify-content:flex-start !important; padding:10px 12px !important; }
-    div[data-testid="stPopoverBody"] .stButton > button p { font-size:1.02rem !important; line-height:1.35 !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] small { display:none !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section { min-height:44px !important; }
-    /* Direct pickers in + menu: label is the row title, Browse is one big tap target */
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] { margin:2px 0 6px 0 !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p { font-size:1.02rem !important; }
-    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section button { width:100% !important; min-height:44px !important; border-radius:14px !important; }
+    /* + menu exactly like the screenshot: four clean rows only --
+       Camera / Photos / Videos / Files. No upload boxes, no "Upload",
+       no "200MB per file", no file-type text. Each uploader's label is
+       the visible row; its dropzone is a transparent layer over the
+       whole row, so tapping anywhere on the row opens the picker. */
+    div[data-testid="stPopoverBody"] {
+        background:#2b2b2b !important; padding:8px !important;
+        border-radius:28px !important; border:none !important;
+        width:min(74vw,300px) !important; min-width:min(74vw,300px) !important;
+        max-width:min(84vw,320px) !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stVerticalBlock"] {
+        gap:0 !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stElementContainer"] {
+        margin:0 !important; padding:0 !important; }
+    /* Camera row */
+    div[data-testid="stPopoverBody"] .stButton { margin:0 !important; }
+    div[data-testid="stPopoverBody"] .stButton > button {
+        width:100% !important; height:56px !important; min-height:56px !important;
+        background:transparent !important; border:none !important;
+        border-radius:18px !important; box-shadow:none !important;
+        text-align:left !important; justify-content:flex-start !important;
+        padding:0 14px !important; color:#f0eee6 !important; }
+    div[data-testid="stPopoverBody"] .stButton > button:hover,
+    div[data-testid="stPopoverBody"] .stButton > button:focus {
+        background:rgba(255,255,255,0.07) !important; color:#f0eee6 !important; }
+    div[data-testid="stPopoverBody"] .stButton > button p {
+        font-size:1.05rem !important; line-height:1 !important; margin:0 !important;
+        display:flex !important; align-items:center !important; }
+    /* Photos / Videos / Files rows */
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] {
+        position:relative !important; height:56px !important;
+        min-height:56px !important; margin:0 !important; padding:0 !important;
+        border-radius:18px !important; overflow:hidden !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] > label {
+        position:absolute !important; inset:0 !important; z-index:1 !important;
+        display:flex !important; align-items:center !important;
+        padding:0 14px !important; margin:0 !important;
+        pointer-events:none !important; color:#f0eee6 !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] > label > div {
+        display:flex !important; align-items:center !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p {
+        font-size:1.05rem !important; line-height:1 !important; margin:0 !important;
+        display:flex !important; align-items:center !important; color:#f0eee6 !important; }
+    /* Transparent full-row tap layer: the dropzone itself opens the picker */
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"],
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section {
+        position:absolute !important; inset:0 !important; z-index:2 !important;
+        width:100% !important; height:56px !important; min-height:56px !important;
+        margin:0 !important; padding:0 !important; cursor:pointer !important;
+        background:transparent !important; border:none !important;
+        border-radius:18px !important; overflow:hidden !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzone"]:hover,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section:hover {
+        background:rgba(255,255,255,0.07) !important; }
+    /* Hide every bit of Streamlit's upload UI inside the row: the Upload
+       button, "200MB per file • PNG, JPG..." instructions, drag text,
+       and the selected-file list (the attach badge shows the file). */
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploaderDropzoneInstructions"],
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section > div,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section button,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] section small,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] ul {
+        display:none !important; }
     /* Icons fit like Muse: one outline icon per row, same size, aligned */
-    section[data-testid="stSidebar"] span[data-testid="stIconMaterial"],
-    div[data-testid="stPopoverBody"] span[data-testid="stIconMaterial"] {
+    section[data-testid="stSidebar"] span[data-testid="stIconMaterial"] {
         font-size:22px !important; width:22px !important; height:22px !important;
         vertical-align:-5px !important; margin-right:10px !important; }
+    div[data-testid="stPopoverBody"] span[data-testid="stIconMaterial"] {
+        font-size:24px !important; width:24px !important; height:24px !important;
+        vertical-align:middle !important; margin-right:18px !important;
+        color:#f0eee6 !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {
@@ -958,28 +1010,30 @@ with bottom_container:
     use_web_search = True
     canva_mode = False
     free_api_preset = "None"
-    # + menu: Camera / Photos / Videos / Files, like user's screenshot.
-    # IMPORTANT (2026-12-31 fix): do NOT put a button first and the picker
-    # after it inside the popover -- tapping the button reruns the app,
-    # Streamlit closes the popover, and the picker never shows ("choose
-    # panna ethuvume aagala"). Photos/Videos/Files uploaders sit directly
-    # in the menu, so one tap on Browse opens the phone picker. Camera
-    # renders outside the popover (below) so it stays visible.
+    # + menu: exactly four clean rows -- Camera / Photos / Videos / Files,
+    # like user's screenshot. No upload text anywhere: CSS above turns
+    # each uploader into a plain row (label = row text, transparent
+    # dropzone over the whole row), so tapping the row itself opens the
+    # phone picker directly. IMPORTANT (2026-12-31 fix): do NOT put a
+    # button first and the picker after it inside the popover -- tapping
+    # the button reruns the app, Streamlit closes the popover, and the
+    # picker never shows ("choose panna ethuvume aagala"). Camera renders
+    # outside the popover (below) so it stays visible.
     uploaded_img = None
     uploaded_doc = None
     uploaded_video = None
     with st.popover("＋"):
-        if st.button(":material/photo_camera:  Camera", key="plus_menu_camera",
+        if st.button(":material/photo_camera: Camera", key="plus_menu_camera",
                      use_container_width=True):
             st.session_state.plus_camera_open = True
         uploaded_img = st.file_uploader(
-            ":material/image:  Photos", type=["png", "jpg", "jpeg", "webp"],
+            ":material/image: Photos", type=["png", "jpg", "jpeg", "webp"],
             key="plus_img")
         uploaded_video = st.file_uploader(
-            ":material/play_circle:  Videos", type=["mp4", "mov", "webm", "mkv"],
+            ":material/play_circle: Videos", type=["mp4", "mov", "webm", "mkv"],
             key="plus_video")
         uploaded_doc = st.file_uploader(
-            ":material/attach_file:  Files", type=["pdf", "xlsx", "docx", "txt", "csv"],
+            ":material/attach_file: Files", type=["pdf", "xlsx", "docx", "txt", "csv"],
             key="plus_doc")
     if st.session_state.get("plus_camera_open"):
         _cam = st.camera_input("📷 Camera", key="plus_camera")

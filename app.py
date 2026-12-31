@@ -677,6 +677,30 @@ st.markdown("""
         font-size:24px !important; width:24px !important; height:24px !important;
         vertical-align:middle !important; margin-right:18px !important;
         color:#f0eee6 !important; }
+    /* Left-align every row's icon+label (2026-12-31): Streamlit centres
+       button content through an inner wrapper div, so text-align /
+       justify-content on the button alone leaves Camera (a real button)
+       centred while Photos/Videos/Files (uploader labels) sit left.
+       Force the inner wrappers full-width and left-aligned too, in the
+       + menu and in the sidebar drawer, so all rows line up. */
+    div[data-testid="stPopoverBody"] .stButton > button,
+    .st-key-liba_drawer .stButton > button {
+        display:flex !important; align-items:center !important;
+        justify-content:flex-start !important; text-align:left !important; }
+    div[data-testid="stPopoverBody"] .stButton > button > div,
+    .st-key-liba_drawer .stButton > button > div {
+        display:flex !important; align-items:center !important;
+        justify-content:flex-start !important; text-align:left !important;
+        width:100% !important; margin:0 !important; }
+    div[data-testid="stPopoverBody"] .stButton > button p,
+    .st-key-liba_drawer .stButton > button p {
+        display:flex !important; align-items:center !important;
+        justify-content:flex-start !important; text-align:left !important;
+        width:100% !important; margin:0 !important; }
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] > label,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] > label > div,
+    div[data-testid="stPopoverBody"] [data-testid="stFileUploader"] label p {
+        justify-content:flex-start !important; text-align:left !important; }
     .liba-disclaimer { text-align:center; color:var(--liba-muted);
         font-size:0.72rem; padding-top:0.45rem; }
     @media (max-width:640px) {

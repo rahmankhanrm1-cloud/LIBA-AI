@@ -513,30 +513,59 @@ st.markdown("""
         border-color:rgba(255,255,255,0.14); color:#fff; }
     .stButton > button p { white-space:normal !important; overflow:visible !important;
         text-overflow:clip !important; }
-    /* Mobile hamburger: always visible, fixed top-left, high contrast.
-       (2026-12-31: it was invisible on phone -- header/toolbar hiding and
-       dark icon on dark background.) */
-    header[data-testid="stHeader"] { display:block !important; visibility:visible !important;
-        background:transparent !important; pointer-events:none !important; }
+    /* Custom hamburger + drawer (2026-12-31): Streamlit's native sidebar
+       control stays invisible on mobile even with CSS overrides, so the
+       native sidebar is hidden and LIBA renders its own always-visible
+       round menu button (top-left, like Muse) opening its own drawer. */
+    header[data-testid="stHeader"], section[data-testid="stSidebar"],
     [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"],
-    [data-testid="stExpandSidebarButton"] {
-        display:flex !important; visibility:visible !important; opacity:1 !important;
-        position:fixed !important; pointer-events:auto !important;
-        color:#f0eee6 !important; background:#30302e !important;
-        border:1px solid rgba(255,255,255,0.22) !important; border-radius:999px !important;
-        width:44px !important; height:44px !important; min-width:44px !important;
-        top:0.7rem !important; left:0.7rem !important;
-        align-items:center !important; justify-content:center !important;
-        z-index:1000003 !important; box-shadow:0 2px 12px rgba(0,0,0,0.45) !important; }
-    [data-testid="stSidebarCollapsedControl"] svg,
-    [data-testid="collapsedControl"] svg,
-    [data-testid="stExpandSidebarButton"] svg {
-        color:#f0eee6 !important; fill:#f0eee6 !important;
-        width:24px !important; height:24px !important; display:block !important; }
-    [data-testid="stSidebarCollapsedControl"] button,
-    [data-testid="stExpandSidebarButton"] button {
-        color:#f0eee6 !important; background:transparent !important;
-        width:44px !important; height:44px !important; }
+    [data-testid="stExpandSidebarButton"] { display:none !important; }
+    .st-key-liba_hamburger { position:fixed !important; top:12px !important;
+        left:12px !important; width:44px !important; height:44px !important;
+        z-index:1000005 !important; }
+    .st-key-liba_hamburger .stButton > button {
+        width:44px !important; min-width:44px !important; height:44px !important;
+        min-height:44px !important; padding:0 !important; border-radius:999px !important;
+        background:#30302e !important; color:#f0eee6 !important;
+        border:1px solid rgba(255,255,255,0.22) !important;
+        display:flex !important; align-items:center !important;
+        justify-content:center !important; text-align:center !important;
+        box-shadow:0 2px 12px rgba(0,0,0,0.45) !important; }
+    .st-key-liba_hamburger span[data-testid="stIconMaterial"] {
+        font-size:24px !important; width:24px !important; height:24px !important;
+        margin:0 !important; color:#f0eee6 !important; }
+    .st-key-liba_drawer { position:fixed !important; top:0 !important;
+        left:0 !important; width:min(84vw,330px) !important;
+        height:100dvh !important; z-index:1000006 !important;
+        background:#262523 !important; padding:18px 14px 24px 14px !important;
+        overflow-y:auto !important; box-sizing:border-box !important;
+        border-right:1px solid rgba(255,255,255,0.10) !important;
+        box-shadow:8px 0 32px rgba(0,0,0,0.55) !important; }
+    .st-key-liba_drawer .stButton > button {
+        background:transparent !important; border:none !important;
+        color:var(--liba-text) !important; text-align:left !important;
+        justify-content:flex-start !important; border-radius:14px !important;
+        padding:0.65rem 0.9rem !important; font-size:1rem !important;
+        min-height:48px !important; width:100% !important; }
+    .st-key-liba_drawer .stButton > button:hover { background:#30302e !important; }
+    .st-key-liba_drawer .stButton > button[kind="primary"] {
+        background:#30302e !important; color:var(--liba-text) !important;
+        font-weight:600 !important; }
+    .st-key-liba_drawer span[data-testid="stIconMaterial"] {
+        font-size:22px !important; width:22px !important; height:22px !important;
+        vertical-align:-5px !important; margin-right:10px !important; }
+    .st-key-liba_close { position:absolute !important; top:12px !important;
+        right:12px !important; width:40px !important; z-index:2 !important; }
+    .st-key-liba_close .stButton > button {
+        width:40px !important; min-width:40px !important; height:40px !important;
+        min-height:40px !important; padding:0 !important; border-radius:999px !important;
+        background:#30302e !important; color:#f0eee6 !important;
+        border:1px solid rgba(255,255,255,0.16) !important;
+        display:flex !important; align-items:center !important;
+        justify-content:center !important; text-align:center !important; }
+    .st-key-liba_close span[data-testid="stIconMaterial"] {
+        font-size:20px !important; width:20px !important; height:20px !important;
+        margin:0 !important; }
     [data-testid="stChatMessage"] { background:transparent; border:none;
         padding:0.55rem 0.2rem; margin-bottom:0.35rem; }
     [data-testid="stChatMessage"] p { font-size:1rem; line-height:1.65; }
@@ -714,31 +743,45 @@ def fetch_free_api_context(preset):
         return ""
     return ""
 
-# ================= SIDEBAR (clean, like screenshot) =================
+# ================= CUSTOM HAMBURGER + DRAWER (clean, like screenshot) =================
 # LIBA AI / Main chat / Library / Goals / Settings / Search / New chat
+# Native Streamlit sidebar control is invisible on mobile, so LIBA uses its
+# own fixed round menu button + fixed drawer (CSS: .st-key-liba_hamburger /
+# .st-key-liba_drawer). Nav behaviour is unchanged: it only sets liba_view.
 st.session_state.setdefault("liba_view", "main")
 st.session_state.setdefault("liba_goals", [])
-with st.sidebar:
-    st.markdown("<div class='liba-side-head'>LIBA AI<span class='liba-star'>✳</span></div>", unsafe_allow_html=True)
-    _nav = [
-        (":material/chat_bubble:  Main chat", "main"),
-        (":material/photo_library:  Library", "library"),
-        (":material/task_alt:  Goals", "goals"),
-        (":material/settings:  Settings", "settings"),
-        (":material/search:  Search", "search"),
-    ]
-    for _label, _view in _nav:
-        if st.button(_label, use_container_width=True, key=f"nav_{_view}",
-                     type="primary" if st.session_state.liba_view == _view else "secondary"):
-            st.session_state.liba_view = _view
+st.session_state.setdefault("liba_menu_open", False)
+with st.container(key="liba_hamburger"):
+    if st.button(":material/menu:", key="liba_hamburger_btn", help="Menu"):
+        st.session_state.liba_menu_open = not st.session_state.liba_menu_open
+if st.session_state.liba_menu_open:
+    with st.container(key="liba_drawer"):
+        with st.container(key="liba_close"):
+            if st.button(":material/close:", key="liba_close_btn", help="Close"):
+                st.session_state.liba_menu_open = False
+                st.rerun()
+        st.markdown("<div class='liba-side-head'>LIBA AI<span class='liba-star'>✳</span></div>", unsafe_allow_html=True)
+        _nav = [
+            (":material/chat_bubble:  Main chat", "main"),
+            (":material/photo_library:  Library", "library"),
+            (":material/task_alt:  Goals", "goals"),
+            (":material/settings:  Settings", "settings"),
+            (":material/search:  Search", "search"),
+        ]
+        for _label, _view in _nav:
+            if st.button(_label, use_container_width=True, key=f"nav_{_view}",
+                         type="primary" if st.session_state.liba_view == _view else "secondary"):
+                st.session_state.liba_view = _view
+                st.session_state.liba_menu_open = False
+                st.rerun()
+        if st.button(":material/edit_square:  New chat", use_container_width=True, key="nav_new_chat"):
+            new_id = str(uuid.uuid4())[:8]
+            st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
+            st.session_state.current_chat_id = new_id
+            st.session_state.last_audio_id = None
+            st.session_state.liba_view = "main"
+            st.session_state.liba_menu_open = False
             st.rerun()
-    if st.button(":material/edit_square:  New chat", use_container_width=True, key="nav_new_chat"):
-        new_id = str(uuid.uuid4())[:8]
-        st.session_state.chats[new_id] = {"title": "New Conversation", "messages": []}
-        st.session_state.current_chat_id = new_id
-        st.session_state.last_audio_id = None
-        st.session_state.liba_view = "main"
-        st.rerun()
 
 # ================= TOP MODEL / THINKING SELECTOR =================
 # mode -> (instruction, temperature, max output tokens)

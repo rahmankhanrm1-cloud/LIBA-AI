@@ -6,6 +6,7 @@ import time
 import random
 import base64
 import uuid
+import datetime
 import urllib.parse
 import urllib.request
 import requests
@@ -826,6 +827,7 @@ def fetch_free_api_context(preset):
 # .st-key-liba_drawer). Nav behaviour is unchanged: it only sets liba_view.
 st.session_state.setdefault("liba_view", "main")
 st.session_state.setdefault("liba_goals", [])
+st.session_state.setdefault("liba_tasks", [])
 st.session_state.setdefault("liba_menu_open", False)
 with st.container(key="liba_hamburger"):
     if st.button(":material/menu:", key="liba_hamburger_btn", help="Menu"):
@@ -943,6 +945,84 @@ elif _view == "search":
             st.rerun()
     st.stop()
 
+# ================= TASK MODE: REMINDERS / TODO =================
+# Task = reminders & to-dos (user confirmed 2026-12-31): add a task with
+# date/time, tick it done, delete it. Chat prompt also works, e.g.
+# "nalaiku 9 mani meeting remind pannu". List lives in this session.
+def _task_today():
+    return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
+
+def parse_reminder_prompt(prompt):
+    """Return task dict if prompt asks to set a reminder/task, else None."""
+    low = " " + prompt.lower().strip() + " "
+    cues = ["remind", "reminder", "todo", "to-do", "nyabagam", "ninaivu",
+            "நினைவூட்டு", "task add", "add task", "task set", "set task"]
+    if not any(c in low for c in cues):
+        return None
+    due = _task_today()
+    if any(w in low for w in ["tomorrow", "nalaiku", "naalaiku", "nalai", "நாளை"]):
+        due += datetime.timedelta(days=1)
+    due_time = None
+    m = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm|mani|மணி)", low)
+    if m:
+        hour = int(m.group(1)); minute = int(m.group(2) or 0)
+        if m.group(3) == "pm" and hour < 12:
+            hour += 12
+        if m.group(3) == "am" and hour == 12:
+            hour = 0
+        if 0 <= hour <= 23 and minute <= 59:
+            due_time = f"{hour:02d}:{minute:02d}"
+    text = prompt.strip()
+    for w in ["remind me to", "remind me", "reminder set pannu", "remind pannu",
+              "nyabagam paduthu", "task add pannu", "add task"]:
+        text = re.sub(re.escape(w), "", text, flags=re.IGNORECASE)
+    text = text.strip(" :-") or prompt.strip()
+    return {"id": str(uuid.uuid4())[:8], "text": text,
+            "date": due.isoformat(), "time": due_time or "", "done": False}
+
+def render_task_panel():
+    st.markdown("## ✅ Tasks / Reminders")
+    st.caption("Task add pannunga, mudinjadhum tick pannunga.")
+    with st.form("liba_task_form", clear_on_submit=True):
+        _text = st.text_input("Task", placeholder="Enna task / reminder?",
+                              label_visibility="collapsed")
+        _c1, _c2 = st.columns(2)
+        _date = _c1.date_input("📅 Date", value=_task_today())
+        _time = _c2.time_input("🕘 Time", value=datetime.time(9, 0))
+        if st.form_submit_button("➕ Add task", use_container_width=True) and _text.strip():
+            st.session_state.liba_tasks.append({
+                "id": str(uuid.uuid4())[:8], "text": _text.strip(),
+                "date": _date.isoformat(), "time": _time.strftime("%H:%M"),
+                "done": False})
+            st.rerun()
+    tasks = sorted(st.session_state.liba_tasks,
+                   key=lambda t: (t["done"], t["date"], t["time"] or "99:99"))
+    if not tasks:
+        st.caption("No tasks yet. Mela task add pannunga, illa chat-la "
+                   "'nalaiku 9 mani meeting remind pannu' nu sollunga.")
+    for t in tasks:
+        _c1, _c2 = st.columns([6, 1])
+        _label = f"{t['text']}  ·  📅 {t['date']}" + (f"  🕘 {t['time']}" if t["time"] else "")
+        if t["done"]:
+            _label = f"~~{_label}~~"
+        elif t["date"] < _task_today().isoformat():
+            _label += "  ⚠️ overdue"
+        elif t["date"] == _task_today().isoformat():
+            _label += "  🔔 today"
+        _done = _c1.checkbox(_label, value=t["done"], key=f"task_tick_{t['id']}")
+        if _done != t["done"]:
+            t["done"] = _done
+            st.rerun()
+        if _c2.button("🗑️", key=f"task_del_{t['id']}", help="Delete"):
+            st.session_state.liba_tasks = [
+                x for x in st.session_state.liba_tasks if x["id"] != t["id"]]
+            st.rerun()
+    if any(t["done"] for t in tasks):
+        if st.button("🧹 Clear completed", use_container_width=True, key="task_clear_done"):
+            st.session_state.liba_tasks = [
+                x for x in st.session_state.liba_tasks if not x["done"]]
+            st.rerun()
+
 # Gemini-style greeting + suggestion cards (only when chat is empty)
 suggestion_prompt = None
 if len(messages) == 0:
@@ -954,14 +1034,16 @@ if len(messages) == 0:
         "</div>",
         unsafe_allow_html=True,
     )
+    if st.session_state.get("liba_chat_task", "Chat") == "Task":
+        render_task_panel()
     suggestions = [
         "💡 Explain simply\nTamil / English",
         "🌐 Kuwait news today\nLive web search",
         "🎨 Create an image\nSea view or art",
         "📄 Write a letter\nJob or email",
     ]
-    chip_cols = st.columns(4)
-    for i, s in enumerate(suggestions):
+    chip_cols = st.columns(4) if st.session_state.get("liba_chat_task", "Chat") != "Task" else []
+    for i, s in enumerate(suggestions if chip_cols else []):
         with chip_cols[i]:
             if st.button(s, key=f"chip_{i}", use_container_width=True):
                 suggestion_prompt = {"Explain simply": "Explain something simply in Tamil / Tanglish / English", "Kuwait news today": "Latest Kuwait news today", "Create an image": "Make image sea view looking", "Write a letter": "Help me write a job application letter"}[s.split("\n")[0].split(" ", 1)[1]]
@@ -1102,7 +1184,18 @@ if audio_value is not None and gemini_client:
 prompt = voice_prompt or text_prompt or suggestion_prompt or st.session_state.pending_prompt
 st.session_state.pending_prompt = None
 
-if prompt:
+_reminder = parse_reminder_prompt(prompt) if prompt else None
+if prompt and _reminder:
+    st.session_state.liba_tasks.append(_reminder)
+    if len(messages) == 0:
+        current_chat["title"] = "✅ Tasks"
+    messages.append({"role": "user", "content": prompt})
+    _when = _reminder["date"] + (f" {_reminder['time']}" if _reminder["time"] else "")
+    messages.append({"role": "assistant", "content":
+        f"✅ Task add panniten da: **{_reminder['text']}** · 📅 {_when}\n\n"
+        "New chat open panni Task select panna list theriyum, mudinjadhum tick pannunga."})
+    st.rerun()
+elif prompt:
     if not gemini_client:
         st.error("⚠️ GEMINI_API_KEY is missing in Streamlit Secrets.")
         st.stop()
